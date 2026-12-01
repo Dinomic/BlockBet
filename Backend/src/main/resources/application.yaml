@@ -28,6 +28,11 @@ spring:
       org.quartz.jobStore.driverDelegateClass: org.quartz.impl.jdbcjobstore.PostgreSQLDelegate
       org.quartz.threadPool.threadCount: 4
 blockbet:
+  wallet-encryption:
+    # AES-256 key that encrypts WALLETS.PRIVATE_KEY. wrapped-key (KMS-encrypted, base64) wins when set;
+    # local-key is a dev-only value.
+    wrapped-key: ""
+    local-key: "Iu6xHAyvnuJWcOs1zAXCgxtofINZ8FTmE96YwX8ae5A="
   receipt-tracker:
     interval-ms: 5000    # how often pending transfers are checked on chain
   bet-caution:

@@ -112,7 +112,7 @@ public class BlockBetService implements IBlockBetService {
         Wallet newWallet;
 
         try {
-            newWallet = blockchainService.createWallet(lockedAccount, request.getPassword());
+            newWallet = blockchainService.createWallet(lockedAccount);
         } catch (BlockBetException e) {
             throw e;
         } catch (Exception e) {
@@ -121,7 +121,6 @@ public class BlockBetService implements IBlockBetService {
 
         response.setAddress(newWallet.getAddress());
         response.setPublicKey(newWallet.getPublicKey());
-        response.setPrivateKey(newWallet.getPrivateKey());
 
         blockchainService.transferEthFromFaucet(newWallet.getAddress(), 10);
 
@@ -143,7 +142,6 @@ public class BlockBetService implements IBlockBetService {
 
             responseWallet.setAddress(wallet.getAddress());
             responseWallet.setPublicKey(wallet.getPublicKey());
-            responseWallet.setPrivateKey(wallet.getPrivateKey());
             responseWallet.setBalance(new BigDecimal(walletBalances.getOrDefault(wallet.getAddress(), BigInteger.ZERO)));
 
             response.addWalletsItem(responseWallet);

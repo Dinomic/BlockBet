@@ -11,7 +11,6 @@ import com.dinomic.blockbet.exceptions.BlockBetException;
 import com.dinomic.blockbet.repositories.IBBTransactionReceiptRepo;
 import com.dinomic.blockbet.repositories.IWalletRepo;
 import com.dinomic.blockbet.services.IBlockchainService;
-import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,7 +20,7 @@ import org.web3j.crypto.Credentials;
 import org.web3j.crypto.Hash;
 import org.web3j.crypto.RawTransaction;
 import org.web3j.crypto.TransactionEncoder;
-import org.web3j.crypto.WalletUtils;
+import org.web3j.crypto.Keys;
 import org.web3j.protocol.Web3j;
 import org.web3j.protocol.core.DefaultBlockParameterName;
 import org.web3j.protocol.core.methods.response.EthGetBalance;
@@ -33,7 +32,6 @@ import org.web3j.tx.Transfer;
 import org.web3j.utils.Convert;
 import org.web3j.utils.Numeric;
 
-import java.io.File;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -62,26 +60,16 @@ public class BlockchainService implements IBlockchainService {
 
     @Override
     @Transactional
-    public Wallet createWallet(Account account, String password) throws Exception {
+    public Wallet createWallet(Account account) throws Exception {
 
         Wallet result = new Wallet();
-
-        if (StringUtils.isEmpty(password)) {
-            throw new Exception("Password cannot be empty");
-        }
 
         if (account == null) {
             throw new Exception("Account cannot be null");
         }
 
-        File walletDirectory = new File(IBlockBetConstant.WALLET_FOLDER_PATH);
-
-        String fileName = WalletUtils.generateNewWalletFile(
-            password, walletDirectory);
-
-        Credentials credentials = WalletUtils.loadCredentials(
-            password,
-            IBlockBetConstant.WALLET_FOLDER_PATH + fileName);
+        // No keystore file: the key lives only in WALLETS.PRIVATE_KEY, encrypted by WalletKeyConverter.
+        Credentials credentials = Credentials.create(Keys.createEcKeyPair());
 
         result.setAddress(credentials.getAddress().toLowerCase());
         result.setPublicKey(IBlockBetConstant.HEX_PREFIX + credentials.getEcKeyPair().getPublicKey().toString(16));

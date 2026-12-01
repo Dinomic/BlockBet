@@ -388,14 +388,11 @@ components:
       required:
         - address
         - publicKey
-        - privateKey
         - balance
       properties:
         address:
           type: string
         publicKey:
-          type: string
-        privateKey:
           type: string
         balance:
           description: account balance in wei
@@ -405,19 +402,17 @@ components:
       type: object
       properties:
         password:
+          description: deprecated and ignored (wallets no longer have a keystore file); kept so old clients still work
           type: string
     WalletPostResponse:
       type: object
       required:
         - address
         - publicKey
-        - privateKey
       properties:
         address:
           type: string
         publicKey:
-          type: string
-        privateKey:
           type: string
 
     BetOptionInfo:

@@ -10,7 +10,7 @@ import java.util.Map;
 
 public interface IBlockchainService {
 
-    Wallet createWallet(Account account, String password) throws Exception;
+    Wallet createWallet(Account account) throws Exception;
 
     void transferEthFromFaucet(String address, Integer etherAmount);
 

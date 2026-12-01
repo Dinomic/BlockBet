@@ -1,5 +1,6 @@
 package com.dinomic.blockbet.daos;
 
+import com.dinomic.blockbet.security.wallet.WalletKeyConverter;
 import jakarta.persistence.*;
 
 @Entity
@@ -17,6 +18,8 @@ public class Wallet {
     @Column(name = "PUBLIC_KEY", nullable = false)
     private String publicKey;
 
+    /** Plain hex in memory; the converter stores it encrypted in the database. */
+    @Convert(converter = WalletKeyConverter.class)
     @Column(name = "PRIVATE_KEY", nullable = false)
     private String privateKey;
 
