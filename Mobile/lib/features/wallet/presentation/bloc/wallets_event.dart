@@ -7,13 +7,9 @@ sealed class WalletsEvent extends Equatable {
   List<Object?> get props => [];
 }
 
-/// Creates a new wallet protected by [password], then reloads the list.
+/// Creates a new wallet, then reloads the list.
 class WalletCreated extends WalletsEvent {
-  const WalletCreated(this.password);
-  final String password;
-
-  @override
-  List<Object?> get props => [password];
+  const WalletCreated();
 }
 
 /// Loads (or reloads) the account's wallets and their balances.

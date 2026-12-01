@@ -55,7 +55,7 @@ class WalletsBloc extends Bloc<WalletsEvent, WalletsState> {
     }
     emit(state.copyWith(isCreating: true, clearCreateError: true));
     final countBefore = state.wallets.length;
-    final result = await _createWallet(event.password);
+    final result = await _createWallet(const NoParams());
     final failure = result.when<Failure?>(success: (_) => null, failure: (f) => f);
 
     // A network-level failure is ambiguous for this call: the server may have created

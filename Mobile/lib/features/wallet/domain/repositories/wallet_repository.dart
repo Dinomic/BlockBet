@@ -4,9 +4,8 @@ import '../entities/wallet.dart';
 abstract class WalletRepository {
   Future<Result<List<Wallet>>> getWallets();
 
-  /// Creates a wallet protected by [password]. The returned wallet has a zero balance
-  /// until the list is reloaded.
-  Future<Result<Wallet>> createWallet(String password);
+  /// Creates a wallet. The returned wallet has a zero balance until the list is reloaded.
+  Future<Result<Wallet>> createWallet();
 
   /// Sends [amountWei] from one of the account's wallets. Returns the transaction hash;
   /// the transfer is only broadcast, so balances change once the network confirms it.

@@ -21,7 +21,7 @@ class _SlowServerAdapter implements HttpClientAdapter {
       throw DioException.receiveTimeout(timeout: limit, requestOptions: options);
     }
     return ResponseBody.fromString(
-      '{"address":"0xabc","publicKey":"pub","privateKey":"SECRET"}',
+      '{"address":"0xabc","publicKey":"pub"}',
       200,
       headers: {
         Headers.contentTypeHeader: ['application/json'],
@@ -46,14 +46,14 @@ void main() {
 
     // A plain POST with the app's default options, like before the fix.
     await expectLater(
-      client.dio.post<dynamic>('/blockbet/wallet', data: {'password': 'pw'}),
+      client.dio.post<dynamic>('/blockbet/wallet'),
       throwsA(isA<DioException>().having((e) => e.type, 'type', DioExceptionType.receiveTimeout)),
     );
   });
 
   test('create wallet allows a slow (30s) server and parses the response', () async {
     final adapter = _SlowServerAdapter(const Duration(seconds: 30));
-    final wallet = await _dataSource(adapter).createWallet('pw');
+    final wallet = await _dataSource(adapter).createWallet();
 
     expect(adapter.seenReceiveTimeout, WalletRemoteDataSourceImpl.createTimeout);
     expect(wallet.address, '0xabc');
@@ -61,6 +61,6 @@ void main() {
 
   test('create wallet still maps a genuine timeout to NetworkException', () async {
     final adapter = _SlowServerAdapter(WalletRemoteDataSourceImpl.createTimeout + const Duration(seconds: 1));
-    await expectLater(_dataSource(adapter).createWallet('pw'), throwsA(isA<NetworkException>()));
+    await expectLater(_dataSource(adapter).createWallet(), throwsA(isA<NetworkException>()));
   });
 }

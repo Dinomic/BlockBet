@@ -61,11 +61,11 @@ void main() {
     blocTest<WalletsBloc, WalletsState>(
       'create success -> reloads list and bumps createCount',
       build: () {
-        when(() => createWallet('pw')).thenAnswer((_) async => Success(w));
+        when(() => createWallet(any())).thenAnswer((_) async => Success(w));
         when(() => getWallets(any())).thenAnswer((_) async => Success([w]));
         return make();
       },
-      act: (b) => b.add(const WalletCreated('pw')),
+      act: (b) => b.add(const WalletCreated()),
       expect: () => [
         const WalletsState(isCreating: true),
         WalletsState(status: WalletsStatus.loaded, wallets: [w], createCount: 1),
@@ -76,11 +76,11 @@ void main() {
     blocTest<WalletsBloc, WalletsState>(
       'create times out but wallet exists on the server -> treated as success',
       build: () {
-        when(() => createWallet('pw')).thenAnswer((_) async => const Err(NetworkFailure()));
+        when(() => createWallet(any())).thenAnswer((_) async => const Err(NetworkFailure()));
         when(() => getWallets(any())).thenAnswer((_) async => Success([w]));
         return make();
       },
-      act: (b) => b.add(const WalletCreated('pw')),
+      act: (b) => b.add(const WalletCreated()),
       expect: () => [
         const WalletsState(isCreating: true),
         WalletsState(status: WalletsStatus.loaded, wallets: [w], createCount: 1),
@@ -90,11 +90,11 @@ void main() {
     blocTest<WalletsBloc, WalletsState>(
       'create fails with network error and nothing was created -> reports the error',
       build: () {
-        when(() => createWallet('pw')).thenAnswer((_) async => const Err(NetworkFailure()));
+        when(() => createWallet(any())).thenAnswer((_) async => const Err(NetworkFailure()));
         when(() => getWallets(any())).thenAnswer((_) async => const Success(<Wallet>[]));
         return make();
       },
-      act: (b) => b.add(const WalletCreated('pw')),
+      act: (b) => b.add(const WalletCreated()),
       expect: () => [
         const WalletsState(isCreating: true),
         WalletsState(status: WalletsStatus.loaded, createError: const NetworkFailure().message),
@@ -104,12 +104,12 @@ void main() {
     blocTest<WalletsBloc, WalletsState>(
       'create failure (server limit) -> exposes server message, no reload',
       build: () {
-        when(() => createWallet('pw')).thenAnswer(
+        when(() => createWallet(any())).thenAnswer(
           (_) async => const Err(ServerFailure('You can have at most 10 wallets per account', statusCode: 409)),
         );
         return make();
       },
-      act: (b) => b.add(const WalletCreated('pw')),
+      act: (b) => b.add(const WalletCreated()),
       expect: () => [
         const WalletsState(isCreating: true),
         const WalletsState(createError: 'You can have at most 10 wallets per account'),
@@ -124,7 +124,7 @@ void main() {
         status: WalletsStatus.loaded,
         wallets: List.generate(10, (i) => Wallet(address: '0x$i', publicKey: 'p', balanceWei: BigInt.zero)),
       ),
-      act: (b) => b.add(const WalletCreated('pw')),
+      act: (b) => b.add(const WalletCreated()),
       expect: () => [isA<WalletsState>().having((s) => s.createError, 'createError', isNotNull)],
       verify: (_) => verifyNever(() => createWallet(any())),
     );

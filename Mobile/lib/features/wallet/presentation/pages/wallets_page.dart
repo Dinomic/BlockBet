@@ -248,15 +248,6 @@ class _SendAction extends StatelessWidget {
 class _CreateWalletButton extends StatelessWidget {
   const _CreateWalletButton();
 
-  Future<void> _onPressed(BuildContext context) async {
-    final bloc = context.read<WalletsBloc>();
-    final password = await showDialog<String>(
-      context: context,
-      builder: (_) => const _CreateWalletDialog(),
-    );
-    if (password != null) bloc.add(WalletCreated(password));
-  }
-
   void _showLimitMessage(BuildContext context) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -282,7 +273,7 @@ class _CreateWalletButton extends StatelessWidget {
                 ? null
                 : state.limitReached
                     ? () => _showLimitMessage(context)
-                    : () => _onPressed(context),
+                    : () => context.read<WalletsBloc>().add(const WalletCreated()),
             // Opaque (blended) so list content never shows through the button.
             backgroundColor: muted
                 ? Color.alphaBlend(scheme.onSurface.withValues(alpha: 0.12), scheme.surface)
@@ -306,67 +297,6 @@ class _CreateWalletButton extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-class _CreateWalletDialog extends StatefulWidget {
-  const _CreateWalletDialog();
-
-  @override
-  State<_CreateWalletDialog> createState() => _CreateWalletDialogState();
-}
-
-class _CreateWalletDialogState extends State<_CreateWalletDialog> {
-  final _formKey = GlobalKey<FormState>();
-  final _password = TextEditingController();
-  bool _obscure = true;
-
-  @override
-  void dispose() {
-    _password.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    if (_formKey.currentState!.validate()) Navigator.of(context).pop(_password.text);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return AlertDialog(
-      title: const Text('New wallet'),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Choose a password to protect this wallet. New wallets are funded automatically.',
-              style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 16),
-            PasswordField(
-              controller: _password,
-              label: 'Wallet password',
-              obscure: _obscure,
-              onToggleObscure: () => setState(() => _obscure = !_obscure),
-              onSubmitted: _submit,
-              validator: (v) => (v == null || v.isEmpty) ? 'Enter a wallet password.' : null,
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size(96, 44)),
-          onPressed: _submit,
-          child: const Text('Create'),
-        ),
-      ],
     );
   }
 }

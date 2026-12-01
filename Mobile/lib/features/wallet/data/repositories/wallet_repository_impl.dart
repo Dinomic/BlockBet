@@ -13,7 +13,7 @@ class WalletRepositoryImpl implements WalletRepository {
   Future<Result<List<Wallet>>> getWallets() => _run(remote.getWallets);
 
   @override
-  Future<Result<Wallet>> createWallet(String password) => _run(() => remote.createWallet(password));
+  Future<Result<Wallet>> createWallet() => _run(() => remote.createWallet());
 
   @override
   Future<Result<String>> transferTokens({

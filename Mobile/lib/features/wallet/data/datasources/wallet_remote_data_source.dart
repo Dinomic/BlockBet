@@ -9,7 +9,7 @@ import '../models/wallet_model.dart';
 
 abstract class WalletRemoteDataSource {
   Future<List<Wallet>> getWallets();
-  Future<Wallet> createWallet(String password);
+  Future<Wallet> createWallet();
   Future<String> transferTokens({
     required String fromAddress,
     required String toAddress,
@@ -34,11 +34,10 @@ class WalletRemoteDataSourceImpl implements WalletRemoteDataSource {
   }
 
   @override
-  Future<Wallet> createWallet(String password) async {
+  Future<Wallet> createWallet() async {
     final data = await _send(
       () => _client.dio.post<dynamic>(
         _createPath,
-        data: {'password': password},
         // Key generation + faucet funding wait for the chain to confirm: far slower than
         // the 15s default, and timing out here leaves a wallet that exists but looks failed.
         options: Options(receiveTimeout: createTimeout),
