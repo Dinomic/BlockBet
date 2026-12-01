@@ -97,7 +97,7 @@ public class BlockBetService implements IBlockBetService {
      */
     @Override
     @Transactional
-    public WalletPostResponse handleWalletPostRequest(Account account, WalletPostRequest request){
+    public WalletPostResponse handleWalletPostRequest(Account account){
         WalletPostResponse response = new WalletPostResponse();
 
         // Lock the account row first so concurrent requests cannot both pass the limit check.

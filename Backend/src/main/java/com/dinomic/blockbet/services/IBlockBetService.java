@@ -11,7 +11,7 @@ public interface IBlockBetService {
 
     InfosGetResponse handleInfosPutRequest(@NotNull Account account, @NotNull InfosPutRequest request);
 
-    WalletPostResponse handleWalletPostRequest(@NotNull Account account, @NotNull WalletPostRequest request);
+    WalletPostResponse handleWalletPostRequest(@NotNull Account account);
 
     WalletsGetResponse handleWalletsGetRequest(@NotNull Account account);
 

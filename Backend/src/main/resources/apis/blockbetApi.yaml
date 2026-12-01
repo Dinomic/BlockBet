@@ -35,11 +35,6 @@ paths:
   /blockbet/wallet:
     post:
       summary: create a blockchain wallet
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/WalletPostRequest'
       responses:
         '200':
           description: OK
@@ -398,12 +393,6 @@ components:
           description: account balance in wei
           type: number
 
-    WalletPostRequest:
-      type: object
-      properties:
-        password:
-          description: deprecated and ignored (wallets no longer have a keystore file); kept so old clients still work
-          type: string
     WalletPostResponse:
       type: object
       required:

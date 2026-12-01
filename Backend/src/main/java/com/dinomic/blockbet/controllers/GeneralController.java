@@ -61,11 +61,11 @@ public class GeneralController implements BlockbetApi {
     }
 
     @Override
-    public ResponseEntity<WalletPostResponse> blockbetWalletPost(WalletPostRequest walletPostRequest) {
+    public ResponseEntity<WalletPostResponse> blockbetWalletPost() {
 
         Account account = blockBetUtil.getAccountFromRequest();
 
-        return ResponseEntity.ok(blockBetService.handleWalletPostRequest(account, walletPostRequest));
+        return ResponseEntity.ok(blockBetService.handleWalletPostRequest(account));
     }
 
     @Override
