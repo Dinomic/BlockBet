@@ -65,6 +65,8 @@ public class BetContractService implements IBetContractService, ApplicationRunne
      */
     private static final Map<BetContractType, String> BIN_RESOURCES = new EnumMap<>(Map.of(
         BetContractType.MULTIPLE_OPTION_SIMPLE_POOL, "contracts/simple/BlockBetSimplePool.bin"));
+    /** Key of the advisory lock that serializes contract deployments between backend instances. */
+    private static final long DEPLOY_LOCK_KEY = 0x426C6F636B426574L;
     private static final String REVERT_PREFIX = "execution reverted";
     private static final long RECEIPT_POLL_MS = 1000;
     private static final int RECEIPT_POLL_ATTEMPTS = 60;
@@ -141,16 +143,29 @@ public class BetContractService implements IBetContractService, ApplicationRunne
         String bin = loadBin(type);
         String codeHash = Hash.sha3String(bin);
 
-        BetContract contract = betContractRepo.findByCodeHash(codeHash).orElseGet(() -> deploy(type, bin, codeHash));
+        BetContract contract = betContractRepo.findByCodeHash(codeHash)
+            .orElseGet(() -> deployOnceAcrossInstances(type, bin, codeHash));
         current.put(type, contract);
         return contract;
     }
 
-    /** Saved in its own transaction even when a request's transaction is open, see {@link #currentContract}. */
-    private BetContract saveInNewTransaction(BetContract contract) {
+    /**
+     * {@code synchronized} only covers this JVM, and several backend instances can start at the same time. A
+     * PostgreSQL advisory lock makes them take turns: the first one deploys and commits the row, the others
+     * wait on the lock, then find that row in the re-check and do not deploy again. The same lock keeps two
+     * instances from sending deployments from mainAccount with the same nonce.
+     * <p>
+     * Runs in its own transaction (even when a request's transaction is open) so the row is committed, and the
+     * lock released, regardless of what the caller does afterwards. The transaction stays open while the
+     * deployment is mined (up to RECEIPT_POLL_ATTEMPTS seconds), which only delays the other instances.
+     */
+    private BetContract deployOnceAcrossInstances(BetContractType type, String bin, String codeHash) {
         TransactionTemplate template = new TransactionTemplate(transactionManager);
         template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        return template.execute(status -> betContractRepo.save(contract));
+        return template.execute(status -> {
+            betContractRepo.lockAdvisory(DEPLOY_LOCK_KEY);
+            return betContractRepo.findByCodeHash(codeHash).orElseGet(() -> deploy(type, bin, codeHash));
+        });
     }
 
     private BetContract deploy(BetContractType type, String bin, String codeHash) {
@@ -163,7 +178,7 @@ public class BetContractService implements IBetContractService, ApplicationRunne
         contract.setCodeHash(codeHash);
         contract.setDeployTxHash(receipt.getTransactionHash());
         log.info("Deployed {} contract at {} (tx {})", type, contract.getAddress(), contract.getDeployTxHash());
-        return saveInNewTransaction(contract);
+        return betContractRepo.save(contract);
     }
 
     private String loadBin(BetContractType type) {
