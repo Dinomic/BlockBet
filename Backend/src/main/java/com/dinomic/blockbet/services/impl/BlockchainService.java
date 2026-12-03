@@ -27,12 +27,13 @@ import org.web3j.protocol.core.methods.response.EthGetBalance;
 import org.web3j.protocol.core.methods.response.EthSendTransaction;
 import org.web3j.protocol.core.methods.response.TransactionReceipt;
 import org.web3j.tx.RawTransactionManager;
-import org.web3j.tx.TransactionManager;
 import org.web3j.tx.Transfer;
+import org.web3j.tx.response.PollingTransactionReceiptProcessor;
 import org.web3j.utils.Convert;
 import org.web3j.utils.Numeric;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.HashMap;
@@ -42,6 +43,8 @@ import java.util.Map;
 @Service
 public class BlockchainService implements IBlockchainService {
     private static final Logger log = LoggerFactory.getLogger(BlockchainService.class);
+    private static final long RECEIPT_POLL_MS = 1000;
+    private static final int RECEIPT_POLL_ATTEMPTS = 60;
 
     @Autowired
     BlockchainProperties blockchainProperties;
@@ -57,6 +60,9 @@ public class BlockchainService implements IBlockchainService {
 
     @Autowired
     TransferReceiptRecorder receiptRecorder;
+
+    @Autowired
+    MainAccountLock mainAccountLock;
 
     @Override
     @Transactional
@@ -85,10 +91,26 @@ public class BlockchainService implements IBlockchainService {
         TransactionReceipt transactionReceipt;
         try {
             Credentials faucetCredentials = Credentials.create(blockchainProperties.mainAccount().privateKey());
-            TransactionManager txManager = new RawTransactionManager(web3j, faucetCredentials, blockchainProperties.network().chainId());
-            Transfer transfer = new Transfer(web3j, txManager);
-            transactionReceipt = transfer.sendFunds(
-                toAddress, BigDecimal.valueOf(etherAmount), Convert.Unit.ETHER).send();
+            RawTransactionManager txManager = new RawTransactionManager(
+                web3j, faucetCredentials, blockchainProperties.network().chainId());
+            BigInteger gasPrice = web3j.ethGasPrice().send().getGasPrice();
+            BigInteger weiAmount = Convert.toWei(BigDecimal.valueOf(etherAmount), Convert.Unit.ETHER).toBigIntegerExact();
+
+            // Only the nonce read + broadcast is serialized (see MainAccountLock), so concurrent faucet calls
+            // get consecutive nonces and are mined in the same block instead of one block each.
+            EthSendTransaction sent = mainAccountLock.withNonce(() -> {
+                try {
+                    return txManager.sendTransaction(gasPrice, Transfer.GAS_LIMIT, toAddress, "", weiAmount);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+            if (sent.hasError()) {
+                throw new IllegalStateException("Node rejected the faucet transfer: " + sent.getError().getMessage());
+            }
+
+            transactionReceipt = new PollingTransactionReceiptProcessor(web3j, RECEIPT_POLL_MS, RECEIPT_POLL_ATTEMPTS)
+                .waitForTransactionReceipt(sent.getTransactionHash());
         } catch (Exception e) {
             log.error("Faucet transfer to {} failed", toAddress, e);
             throw new BlockBetException(BlockBetError.BLOCKCHAIN_ERROR, "Error funding wallet from faucet");

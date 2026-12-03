@@ -15,9 +15,6 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.web3j.abi.EventEncoder;
 import org.web3j.abi.FunctionEncoder;
 import org.web3j.abi.FunctionReturnDecoder;
@@ -46,6 +43,7 @@ import org.web3j.tx.response.PollingTransactionReceiptProcessor;
 import org.web3j.utils.Numeric;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -65,8 +63,6 @@ public class BetContractService implements IBetContractService, ApplicationRunne
      */
     private static final Map<BetContractType, String> BIN_RESOURCES = new EnumMap<>(Map.of(
         BetContractType.MULTIPLE_OPTION_SIMPLE_POOL, "contracts/simple/BlockBetSimplePool.bin"));
-    /** Key of the advisory lock that serializes contract deployments between backend instances. */
-    private static final long DEPLOY_LOCK_KEY = 0x426C6F636B426574L;
     private static final String REVERT_PREFIX = "execution reverted";
     private static final long RECEIPT_POLL_MS = 1000;
     private static final int RECEIPT_POLL_ATTEMPTS = 60;
@@ -109,7 +105,7 @@ public class BetContractService implements IBetContractService, ApplicationRunne
     IBetContractRepo betContractRepo;
 
     @Autowired
-    PlatformTransactionManager transactionManager;
+    MainAccountLock mainAccountLock;
 
     private final Map<BetContractType, BetContract> current = new ConcurrentHashMap<>();
 
@@ -152,20 +148,14 @@ public class BetContractService implements IBetContractService, ApplicationRunne
     /**
      * {@code synchronized} only covers this JVM, and several backend instances can start at the same time. A
      * PostgreSQL advisory lock makes them take turns: the first one deploys and commits the row, the others
-     * wait on the lock, then find that row in the re-check and do not deploy again. The same lock keeps two
-     * instances from sending deployments from mainAccount with the same nonce.
+     * wait on the lock, then find that row in the re-check and do not deploy again (see {@link MainAccountLock}).
      * <p>
-     * Runs in its own transaction (even when a request's transaction is open) so the row is committed, and the
-     * lock released, regardless of what the caller does afterwards. The transaction stays open while the
-     * deployment is mined (up to RECEIPT_POLL_ATTEMPTS seconds), which only delays the other instances.
+     * The row is saved inside the lock's own transaction, so it is committed (and the lock released) regardless
+     * of what the caller does afterwards, even when a request's transaction is open.
      */
     private BetContract deployOnceAcrossInstances(BetContractType type, String bin, String codeHash) {
-        TransactionTemplate template = new TransactionTemplate(transactionManager);
-        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        return template.execute(status -> {
-            betContractRepo.lockAdvisory(DEPLOY_LOCK_KEY);
-            return betContractRepo.findByCodeHash(codeHash).orElseGet(() -> deploy(type, bin, codeHash));
-        });
+        return mainAccountLock.withDeployment(() ->
+            betContractRepo.findByCodeHash(codeHash).orElseGet(() -> deploy(type, bin, codeHash)));
     }
 
     private BetContract deploy(BetContractType type, String bin, String codeHash) {
@@ -338,7 +328,8 @@ public class BetContractService implements IBetContractService, ApplicationRunne
     /**
      * Estimates gas first (this runs the call, so a revert such as "Betting closed" comes back as a readable
      * 4xx before anything is sent), then sends and waits for the receipt.
-     * Callers must serialize sends per wallet: the nonce is read from the node.
+     * Callers must serialize sends per user wallet (the service row-locks it): the nonce is read from the node.
+     * mainAccount has no row to lock, so its broadcast (not the wait for the block) takes the nonce lock.
      */
     private TransactionReceipt send(Credentials credentials, String to, String data, BigInteger value) {
         String from = credentials.getAddress();
@@ -361,7 +352,9 @@ public class BetContractService implements IBetContractService, ApplicationRunne
 
             RawTransactionManager txManager = new RawTransactionManager(
                 web3j, credentials, blockchainProperties.network().chainId());
-            EthSendTransaction sent = txManager.sendTransaction(gasPrice, gasLimit, to, data, value);
+            EthSendTransaction sent = from.equalsIgnoreCase(internalAccountAddress())
+                ? mainAccountLock.withNonce(() -> broadcast(txManager, gasPrice, gasLimit, to, data, value))
+                : broadcast(txManager, gasPrice, gasLimit, to, data, value);
             if (sent.hasError()) {
                 log.warn("Node rejected the transaction from {}: {}", from, sent.getError().getMessage());
                 throw new BlockBetException(BlockBetError.BLOCKCHAIN_ERROR, "The network rejected the transaction");
@@ -381,6 +374,15 @@ public class BetContractService implements IBetContractService, ApplicationRunne
             log.error("Contract transaction from {} to {} failed", from, to, e);
             throw new BlockBetException(BlockBetError.BLOCKCHAIN_ERROR,
                 "The blockchain did not confirm the transaction in time. Check the bet before retrying");
+        }
+    }
+
+    private static EthSendTransaction broadcast(RawTransactionManager txManager, BigInteger gasPrice,
+                                                BigInteger gasLimit, String to, String data, BigInteger value) {
+        try {
+            return txManager.sendTransaction(gasPrice, gasLimit, to, data, value);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 
