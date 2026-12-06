@@ -17,6 +17,7 @@ services:
     build:
       context: ./netstats
     container_name: netstats
+    restart: unless-stopped
     ports:
       - 3000:3000
     networks:
@@ -26,6 +27,7 @@ services:
   bootnode:
     image: ethereum/client-go:v1.13.8
     container_name: eth-bootnode
+    restart: unless-stopped
     networks:
       eth-net:
         ipv4_address: 172.20.0.100
@@ -65,6 +67,7 @@ services:
   node1:
     image: ethereum/client-go:v1.13.8
     container_name: eth-node1
+    restart: unless-stopped
     depends_on:
       - bootnode
       - netstats
@@ -75,8 +78,9 @@ services:
       - 8301:8545
     volumes:
       - ./genesis.json:/genesis.json
-      - ./node1:/root/.ethereum
-      - ./secrets/node1:/tmp
+      # DATA_DIR defaults to this folder (dev). On the server set DATA_DIR=/data/chain (the EBS volume) in .env.
+      - ${DATA_DIR:-.}/node1:/root/.ethereum
+      - ${DATA_DIR:-.}/secrets/node1:/tmp
     entrypoint:
       - /bin/sh
       - -c
@@ -129,6 +133,7 @@ services:
   node2:
     image: ethereum/client-go:v1.13.8
     container_name: eth-node2
+    restart: unless-stopped
     depends_on:
       - bootnode
       - netstats
@@ -139,8 +144,8 @@ services:
       - 8302:8545
     volumes:
       - ./genesis.json:/genesis.json
-      - ./node2:/root/.ethereum
-      - ./secrets/node2:/tmp
+      - ${DATA_DIR:-.}/node2:/root/.ethereum
+      - ${DATA_DIR:-.}/secrets/node2:/tmp
     entrypoint:
       - /bin/sh
       - -c
