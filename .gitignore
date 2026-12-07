@@ -7,6 +7,14 @@ Blockchain/.env
 
 Bruno/*
 
+# Terraform: providers, local state (it can hold secrets) and local variable files. Keep .terraform.lock.hcl.
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+crash.log
+
 # Wallet keystore files generated at runtime by the Backend (web3j WalletUtils)
 Backend/src/main/java/com/dinomic/blockbet/wallet_files/
 
