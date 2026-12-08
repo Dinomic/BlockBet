@@ -16,6 +16,18 @@ variable "enable_nat" {
   default     = false # off by default so nothing bills per hour by accident; turn on with -var="enable_nat=true"
 }
 
+variable "backend_port" {
+  description = "Port the Spring Boot backend listens on."
+  type        = number
+  default     = 8080
+}
+
+variable "chain_rpc_port" {
+  description = "Port of the geth node JSON-RPC that the backend calls (node1 is published on 8301 by the compose file)."
+  type        = number
+  default     = 8301
+}
+
 variable "aws_profile" {
   description = "Name of the AWS CLI profile created with `aws configure sso`."
   type        = string
