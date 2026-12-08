@@ -10,6 +10,12 @@ variable "vpc_cidr" {
   default     = "10.0.0.0/16"
 }
 
+variable "enable_nat" {
+  description = "Create the NAT gateway (billed per hour). false removes it and the private subnets lose their way out to the internet."
+  type        = bool
+  default     = false # off by default so nothing bills per hour by accident; turn on with -var="enable_nat=true"
+}
+
 variable "aws_profile" {
   description = "Name of the AWS CLI profile created with `aws configure sso`."
   type        = string

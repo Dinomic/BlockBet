@@ -66,7 +66,7 @@ resource "aws_route_table" "public" {
   tags = { Name = "blockbet-prod-public" }
 }
 
-# No 0.0.0.0/0 route yet: the NAT gateway adds it in step 6.
+# The 0.0.0.0/0 route to the NAT gateway is added in nat.tf (aws_route.private_nat).
 resource "aws_route_table" "private" {
   vpc_id = aws_vpc.main.id
 
