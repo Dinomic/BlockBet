@@ -43,6 +43,8 @@ public class SecurityConfig {
                     "/swagger-ui/**",
                     "/swagger-ui.html").permitAll()
                 .requestMatchers("/auth/**").permitAll()
+                // Load balancer health check (no token). Only the health endpoint is exposed, see application.yaml.
+                .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                 .requestMatchers("/bookie/**")
                 .hasAnyRole(AccountRole.ROLE_BOOKIE.getRole())
                 .requestMatchers("/bettor/**")

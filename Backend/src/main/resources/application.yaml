@@ -50,6 +50,11 @@ blockchain:
   mainAccount:
     address: "0x4f1809cf76a8946d615cb546271cae3ea36328ed"
     privateKey: "0xbe4b83a3bff4fd9ec8b060e68fab18a2c0f78ac3943865931dcb73e6303dc48c"
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health   # nothing else is reachable under /actuator
 logging:
   level:
     org.springframework.security: DEBUG

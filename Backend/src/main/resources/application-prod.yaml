@@ -1,0 +1,9 @@
+# Profile "prod" (SPRING_PROFILES_ACTIVE=prod on the EC2 instances). Secrets and addresses are NOT here: the instance
+# start script reads them from SSM Parameter Store and passes them as environment variables, which win over this file
+# (SPRING_DATASOURCE_URL, SPRING_FLYWAY_URL, BLOCKBET_WALLETENCRYPTION_WRAPPEDKEY, SECURITY_JWT_SECRETKEY, ...).
+blockbet:
+  wallet-encryption:
+    local-key: ""   # the dev key must never be used in prod: the KMS-wrapped key from SSM is required
+logging:
+  level:
+    org.springframework.security: INFO   # DEBUG would log every request's security decisions
