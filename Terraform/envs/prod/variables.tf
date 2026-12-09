@@ -40,6 +40,18 @@ variable "db_engine_version" {
   default     = "17"
 }
 
+variable "chain_instance_type" {
+  description = "Size of the chain machine (3 geth containers + netstats need about 2 GiB). x86_64 only: the geth image is x86_64."
+  type        = string
+  default     = "t3.small"
+}
+
+variable "chain_volume_size" {
+  description = "Size in GiB of the EBS volume that holds the chain data."
+  type        = number
+  default     = 20
+}
+
 variable "aws_profile" {
   description = "Name of the AWS CLI profile created with `aws configure sso`."
   type        = string

@@ -1,0 +1,38 @@
+#!/bin/bash
+# First boot of the chain machine (Amazon Linux 2023). Runs once, as root. Log: /var/log/chain-setup.log
+set -euxo pipefail
+exec > >(tee -a /var/log/chain-setup.log) 2>&1
+
+# 1. Docker and the compose plugin (the plugin is not in the Amazon Linux repositories).
+dnf install -y docker
+systemctl enable --now docker
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -fsSL -o /usr/local/lib/docker/cli-plugins/docker-compose \
+  https://github.com/docker/compose/releases/download/v2.29.7/docker-compose-linux-x86_64
+chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+
+# 2. The data volume. Terraform attaches it after the machine starts, so wait for it to show up.
+DEV=/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${volume_id}
+for i in $(seq 1 60); do
+  [ -e "$DEV" ] && break
+  sleep 5
+done
+[ -e "$DEV" ]
+
+# Format only a blank volume. A volume restored from a snapshot already has a file system and is kept as it is.
+if ! blkid "$DEV"; then
+  mkfs.xfs "$DEV"
+fi
+mkdir -p /data/chain
+echo "UUID=$(blkid -s UUID -o value "$DEV") /data/chain xfs defaults,nofail 0 2" >> /etc/fstab
+mount -a
+
+# 3. The compose files from the artifacts bucket, and the data folder for the compose file.
+mkdir -p /opt/chain
+aws s3 cp --recursive s3://${bucket}/chain/config/ /opt/chain/ --region ${region}
+echo "DATA_DIR=/data/chain" > /opt/chain/.env
+
+# 4. Start the chain. The containers have restart: unless-stopped, and Docker starts at boot, so a reboot brings them back.
+cd /opt/chain
+docker compose up -d --build
+docker compose ps
