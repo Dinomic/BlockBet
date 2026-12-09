@@ -11,6 +11,7 @@ locals {
     jwt-secret-key           = "JWT signing key (security.jwt.secretKey)"
     main-account-private-key = "Private key of blockchain.mainAccount, the faucet and contract owner"
     wallet-wrapped-key       = "Base64 AES key encrypted with the wallet KMS key (blockbet.wallet-encryption.wrapped-key)"
+    db-password              = "Master password of the RDS PostgreSQL (read by the prod stack when it creates the database, and by the backend)"
   }
 }
 

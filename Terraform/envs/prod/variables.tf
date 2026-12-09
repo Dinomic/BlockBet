@@ -28,6 +28,18 @@ variable "chain_rpc_port" {
   default     = 8301
 }
 
+variable "db_instance_class" {
+  description = "RDS instance size. db.t4g.micro is the smallest and is in the free plan list."
+  type        = string
+  default     = "db.t4g.micro"
+}
+
+variable "db_engine_version" {
+  description = "PostgreSQL major version; AWS picks the latest minor."
+  type        = string
+  default     = "17"
+}
+
 variable "aws_profile" {
   description = "Name of the AWS CLI profile created with `aws configure sso`."
   type        = string
