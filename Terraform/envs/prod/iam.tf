@@ -113,7 +113,7 @@ data "aws_iam_policy_document" "chain" {
 
   statement {
     sid       = "ChainBackupObjects"
-    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload"] # the backup is streamed, so it is a multipart upload
     resources = ["${data.aws_s3_bucket.artifacts.arn}/chain/*"]
   }
 }

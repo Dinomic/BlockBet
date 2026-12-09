@@ -46,6 +46,24 @@ variable "chain_instance_type" {
   default     = "t3.small"
 }
 
+variable "db_snapshot_id" {
+  description = "RDS snapshot to restore the database from. Empty creates an empty database. The up script fills it with the newest snapshot saved by the down script."
+  type        = string
+  default     = ""
+}
+
+variable "backend_instance_type" {
+  description = "Size of each backend machine (Spring Boot with JVM heap at 75% of the container memory)."
+  type        = string
+  default     = "t3.small"
+}
+
+variable "backend_image_tag" {
+  description = "Tag of the backend image in ECR that the machines pull at first boot."
+  type        = string
+  default     = "latest"
+}
+
 variable "chain_volume_size" {
   description = "Size in GiB of the EBS volume that holds the chain data."
   type        = number

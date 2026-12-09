@@ -27,6 +27,14 @@ mkdir -p /data/chain
 echo "UUID=$(blkid -s UUID -o value "$DEV") /data/chain xfs defaults,nofail 0 2" >> /etc/fstab
 mount -a
 
+# Restore the chain data saved by the down script, when there is a backup. Without one the chain starts empty.
+if aws s3 ls s3://${bucket}/chain/backup/chain-data.tar.gz --region ${region}; then
+  echo "restoring the chain data from S3"
+  aws s3 cp s3://${bucket}/chain/backup/chain-data.tar.gz - --region ${region} --only-show-errors | tar xzf - -C /data/chain
+else
+  echo "no chain backup found: starting a new chain"
+fi
+
 # 3. The compose files from the artifacts bucket, and the data folder for the compose file.
 mkdir -p /opt/chain
 aws s3 cp --recursive s3://${bucket}/chain/config/ /opt/chain/ --region ${region}

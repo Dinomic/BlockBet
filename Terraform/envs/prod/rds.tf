@@ -29,8 +29,11 @@ resource "aws_db_instance" "main" {
   storage_type      = "gp3"
   storage_encrypted = true # AWS-managed key aws/rds (free)
 
-  db_name                    = "blockbetdb"
-  username                   = "blockbet"
+  # Restoring from a snapshot (the up script passes the newest one): the database name and the master user come from
+  # the snapshot, so they are not set here. Without a snapshot the database is created empty and Flyway fills it.
+  snapshot_identifier        = var.db_snapshot_id == "" ? null : var.db_snapshot_id
+  db_name                    = var.db_snapshot_id == "" ? "blockbetdb" : null
+  username                   = var.db_snapshot_id == "" ? "blockbet" : null
   password_wo                = ephemeral.aws_ssm_parameter.db_password.value
   password_wo_version        = 1 # bump it to push a new password to RDS
   db_subnet_group_name       = aws_db_subnet_group.main.name
@@ -45,4 +48,10 @@ resource "aws_db_instance" "main" {
   apply_immediately          = true
 
   tags = { Name = "blockbet-prod" }
+
+  lifecycle {
+    # These only matter when the instance is created. Without this, a later run without the snapshot variable would
+    # see a difference and replace (destroy and recreate) a running database.
+    ignore_changes = [snapshot_identifier, db_name, username]
+  }
 }

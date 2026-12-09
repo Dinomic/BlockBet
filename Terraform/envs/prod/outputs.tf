@@ -1,3 +1,18 @@
+output "api_url" {
+  description = "Public HTTPS address of the API (use it as API_BASE_URL in the mobile app)."
+  value       = aws_apigatewayv2_stage.default.invoke_url
+}
+
+output "alb_dns_name" {
+  description = "DNS name of the internal load balancer (only reachable from inside the VPC)."
+  value       = aws_lb.main.dns_name
+}
+
+output "backend_instance_ids" {
+  description = "Instance id of each backend machine, by availability zone (aws ssm start-session --target <id>)."
+  value       = { for az, i in aws_instance.backend : az => i.id }
+}
+
 output "chain_instance_id" {
   description = "Instance id of the chain machine (aws ssm start-session --target <id>)."
   value       = aws_instance.chain.id

@@ -1,0 +1,39 @@
+#!/bin/bash
+# First boot of a backend machine (Amazon Linux 2023). Runs once, as root. Log: /var/log/backend-setup.log
+# No "set -x" on purpose: it would print the secret values this script handles into the log.
+set -euo pipefail
+exec > >(tee -a /var/log/backend-setup.log) 2>&1
+
+echo "[1/4] install Docker"
+dnf install -y docker
+systemctl enable --now docker
+
+echo "[2/4] log in to ECR with the instance role"
+aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin ${registry}
+
+echo "[3/4] read the secrets from SSM into /opt/backend/backend.env (root only)"
+mkdir -p /opt/backend
+umask 077
+param() {
+  aws ssm get-parameter --region ${region} --with-decryption --name "/blockbet/prod/$1" --query Parameter.Value --output text
+}
+DB_PASSWORD=$(param db-password)
+{
+  echo "SPRING_PROFILES_ACTIVE=prod"
+  echo "AWS_REGION=${region}"
+  echo "SPRING_DATASOURCE_URL=jdbc:postgresql://${db_host}:5432/blockbetdb?currentSchema=dev"
+  echo "SPRING_DATASOURCE_USERNAME=blockbet"
+  echo "SPRING_DATASOURCE_PASSWORD=$DB_PASSWORD"
+  echo "SPRING_FLYWAY_URL=jdbc:postgresql://${db_host}:5432/blockbetdb"
+  echo "SPRING_FLYWAY_USER=blockbet"
+  echo "SPRING_FLYWAY_PASSWORD=$DB_PASSWORD"
+  echo "BLOCKCHAIN_NETWORK_URL=${chain}"
+  echo "BLOCKCHAIN_MAINACCOUNT_PRIVATEKEY=$(param main-account-private-key)"
+  echo "SECURITY_JWT_SECRETKEY=$(param jwt-secret-key)"
+  echo "BLOCKBET_WALLETENCRYPTION_WRAPPEDKEY=$(param wallet-wrapped-key)"
+} > /opt/backend/backend.env
+
+echo "[4/4] start the backend container"
+docker pull ${image}
+docker run -d --name backend --restart unless-stopped -p 8080:8080 --env-file /opt/backend/backend.env ${image}
+docker ps
