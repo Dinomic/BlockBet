@@ -63,6 +63,8 @@ paths:
       responses:
         '200':
           description: OK
+        '409':
+          description: an account with this email already exists (error EMAIL_ALREADY_EXISTS)
 components:
   schemas:
     AuthLoginPostRequest:

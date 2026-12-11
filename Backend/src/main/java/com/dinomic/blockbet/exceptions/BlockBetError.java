@@ -11,7 +11,8 @@ public enum BlockBetError {
     BB_RECEIPT_NOT_FOUND(404),
     FORBIDDEN(403),
     BET_NOT_FOUND(404),
-    BET_REJECTED(409);
+    BET_REJECTED(409),
+    EMAIL_ALREADY_EXISTS(409);
 
     final int code;
 

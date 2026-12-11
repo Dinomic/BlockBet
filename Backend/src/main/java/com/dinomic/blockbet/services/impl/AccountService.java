@@ -5,10 +5,13 @@ import com.dinomic.blockbet.daos.AccountDetail;
 import com.dinomic.blockbet.daos.Authority;
 import com.dinomic.blockbet.enums.AccountRole;
 import com.dinomic.blockbet.enums.Gender;
+import com.dinomic.blockbet.exceptions.BlockBetError;
+import com.dinomic.blockbet.exceptions.BlockBetException;
 import com.dinomic.blockbet.repositories.IAccountRepo;
 import com.dinomic.blockbet.services.IAccountService;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,13 +42,25 @@ public class AccountService implements IAccountService {
 
     @Override
     public Account addNewAccount(String email, String password) {
+        if (getAccountByEmail(email) != null) throw emailAlreadyExists();
+
         Account account = new Account();
         account.setEmail(email);
         account.setUsername(email);
         account.setPassword(passwordEncoder.encode(password));
         Authority defaultAuthority = new Authority(account, AccountRole.ROLE_BETTOR);
         account.setAuthorities(Set.of(defaultAuthority));
-        return accountRepo.save(account);
+        try {
+            return accountRepo.save(account);
+        } catch (DataIntegrityViolationException e) {
+            // Two sign-ups with the same email at the same moment both pass the check above: the unique constraint
+            // in the database is what stops the second one.
+            throw emailAlreadyExists();
+        }
+    }
+
+    private static BlockBetException emailAlreadyExists() {
+        return new BlockBetException(BlockBetError.EMAIL_ALREADY_EXISTS, "An account with this email already exists");
     }
 
     @Override
