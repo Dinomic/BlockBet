@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BlockBet trên AWS: cái gì luôn có, cái gì bật tắt bằng script</title>
+<meta name="claude:search" content="Trang tổng quan hạ tầng AWS của dự án BlockBet bằng Terraform: phân loại tài nguyên luôn tồn tại, tài nguyên bật tắt theo nhu cầu bằng script up và down, dữ liệu được giữ lại, và vai trò của từng file trong thư mục Terraform. Dạng tài liệu một trang có bảng và sơ đồ, tiếng Việt.">
+<style>
+:root{
+  --bg:#f7f6f2; --card:#fff; --ink:#1d1d1b; --muted:#66665f; --line:#e3e1d8;
+  --green:#1f7a4d; --green-bg:#e4f3ea;
+  --amber:#a15c00; --amber-bg:#fbefd9;
+  --blue:#1f5fa8; --blue-bg:#e3eefa;
+  --red:#a8321f; --red-bg:#fbe6e1;
+  --mono:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#16171a; --card:#1f2024; --ink:#ececea; --muted:#9a9a93; --line:#33343a;
+    --green:#5fcf96; --green-bg:#17301f;
+    --amber:#f0b45a; --amber-bg:#35280f;
+    --blue:#7db4f0; --blue-bg:#14263b;
+    --red:#f08a79; --red-bg:#3a1b16;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:980px;margin:0 auto;padding:32px 20px 80px}
+h1{font-size:1.9rem;line-height:1.25;margin:0 0 6px}
+h2{font-size:1.3rem;margin:44px 0 12px}
+h3{font-size:1.05rem;margin:0 0 6px}
+p{margin:0 0 12px}
+.lead{color:var(--muted);font-size:1.05rem;max-width:70ch}
+code,.mono{font-family:var(--mono);font-size:.88em}
+code{background:var(--line);padding:1px 6px;border-radius:5px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(270px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.card.g{border-top:4px solid var(--green)} .card.a{border-top:4px solid var(--amber)} .card.b{border-top:4px solid var(--blue)}
+.tag{display:inline-block;font-size:.76rem;font-weight:600;padding:2px 9px;border-radius:99px;margin-bottom:8px}
+.tag.g{background:var(--green-bg);color:var(--green)} .tag.a{background:var(--amber-bg);color:var(--amber)}
+.tag.b{background:var(--blue-bg);color:var(--blue)} .tag.r{background:var(--red-bg);color:var(--red)}
+.big{font-size:1.5rem;font-weight:700;margin:0}
+.small{font-size:.9rem;color:var(--muted)}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:.94rem}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:var(--bg);font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+.wrap{overflow-x:auto}
+.cost{white-space:nowrap}
+.note{border-left:4px solid var(--amber);background:var(--amber-bg);padding:12px 16px;border-radius:0 10px 10px 0;margin:16px 0}
+.note.r{border-color:var(--red);background:var(--red-bg)}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin:12px 0}
+.step{flex:1 1 150px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:.9rem}
+.step b{display:block;font-size:.8rem;color:var(--muted);margin-bottom:2px}
+.arrow{align-self:center;color:var(--muted)}
+details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px 16px;margin-bottom:10px}
+summary{cursor:pointer;font-weight:600;padding:10px 0}
+details[open] summary{border-bottom:1px solid var(--line);margin-bottom:8px}
+pre{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;overflow-x:auto;margin:0 0 12px}
+pre code{background:none;padding:0}
+footer{margin-top:50px;color:var(--muted);font-size:.85rem}
+</style>
+</head>
+<body>
+<main>
+
+<h1>BlockBet trên AWS</h1>
+<p class="lead">Hạ tầng chia làm ba lớp: lớp <b>luôn tồn tại</b> (gần như miễn phí), lớp <b>dữ liệu được giữ</b> giữa các lần tắt, và lớp <b>bật tắt theo nhu cầu</b> bằng <code>up.ps1</code> và <code>down.ps1</code> (lớp này mới tốn tiền theo giờ). Mục tiêu: nghiên cứu với chi phí thấp nhất.</p>
+
+<h2>1. Ba lớp trong một hình</h2>
+<div class="grid">
+  <div class="card g">
+    <span class="tag g">LUÔN TỒN TẠI</span>
+    <h3>Nền móng + kho cố định</h3>
+    <p class="small">Tạo một lần bằng tay, không bị <code>down.ps1</code> đụng tới. Chi phí lưu trữ nhỏ.</p>
+    <p class="mono small">bootstrap/ + envs/persistent/</p>
+  </div>
+  <div class="card b">
+    <span class="tag b">DỮ LIỆU ĐƯỢC GIỮ</span>
+    <h3>Bản lưu do <code>down.ps1</code> tạo</h3>
+    <p class="small">Snapshot RDS và file nén dữ liệu chain trên S3. Không do Terraform quản lý, nên <code>terraform destroy</code> không xóa chúng.</p>
+    <p class="mono small">RDS snapshot + s3://…/chain/backup/</p>
+  </div>
+  <div class="card a">
+    <span class="tag a">BẬT TẮT THEO NHU CẦU</span>
+    <h3>Hệ thống đang chạy</h3>
+    <p class="small"><code>up.ps1</code> tạo, <code>down.ps1</code> hủy. Tốn tiền theo giờ khi đang bật.</p>
+    <p class="mono small">envs/prod/ (56 resource)</p>
+  </div>
+</div>
+
+<div class="flow">
+  <div class="step"><b>up.ps1</b>Terraform tạo envs/prod. Có bản lưu thì khôi phục từ đó.</div>
+  <div class="arrow">→</div>
+  <div class="step"><b>Đang chạy</b>Tính tiền theo giờ. Dùng app, thử API.</div>
+  <div class="arrow">→</div>
+  <div class="step"><b>down.ps1</b>Dừng backend và chain, lưu chain lên S3, snapshot RDS.</div>
+  <div class="arrow">→</div>
+  <div class="step"><b>Destroy</b>Xóa envs/prod. Chỉ còn lớp luôn tồn tại và bản lưu.</div>
+</div>
+
+<h2>2. Luôn tồn tại (không bị tắt)</h2>
+<div class="wrap"><table>
+<thead><tr><th>Resource</th><th>Ý nghĩa</th><th>Tốn tiền?</th></tr></thead>
+<tbody>
+<tr><td><b>S3 bucket state</b><br><span class="small">bootstrap, tên <code>blockbet-tfstate-…</code></span></td><td>Lưu <b>state</b> của Terraform (bản ghi "Terraform đã tạo gì"). Bật versioning và mã hóa, chặn truy cập công khai. Mất state là Terraform không còn biết mình quản lý gì.</td><td class="cost">Vài cent hoặc ít hơn</td></tr>
+<tr><td><b>ECR repository</b><br><span class="small"><code>blockbet-backend</code></span></td><td>Kho chứa image Docker của backend. EC2 backend kéo image từ đây khi khởi động. Chính sách giữ 5 image mới nhất.</td><td class="cost">Vài cent (theo GB lưu)</td></tr>
+<tr><td><b>S3 bucket artifacts</b><br><span class="small"><code>blockbet-artifacts-…</code></span></td><td>Chứa file cấu hình chain (compose, genesis) và <b>bản backup dữ liệu chain</b>. Có versioning, phiên bản cũ tự xóa sau 30 ngày.</td><td class="cost">Vài cent (theo GB lưu)</td></tr>
+<tr><td><b>KMS key</b><br><span class="small">alias <code>blockbet-wallet</code></span></td><td>Khóa bọc khóa AES mã hóa private key của ví. Mất khóa này thì <b>không giải mã lại được ví</b> trong DB, nên được chặn xóa (<code>prevent_destroy</code>).</td><td class="cost">Khoảng 1 USD/tháng (từ trí nhớ, chưa kiểm chứng)</td></tr>
+<tr><td><b>4 tham số SSM</b><br><span class="small"><code>/blockbet/prod/…</code></span></td><td>Chỗ để bí mật: <code>jwt-secret-key</code>, <code>main-account-private-key</code>, <code>wallet-wrapped-key</code>, <code>db-password</code>. Terraform chỉ tạo ô trống, giá trị điền bằng CLI để không lọt vào state.</td><td class="cost">Miễn phí (loại Standard)</td></tr>
+</tbody></table></div>
+<div class="note">Mọi resource ở lớp này đặt <code>prevent_destroy</code> (trừ bucket state): Terraform sẽ từ chối xóa nếu lỡ chạy destroy nhầm stack. Lớp này không nằm trong <code>down.ps1</code>.</div>
+
+<h2>3. Dữ liệu được giữ giữa các lần tắt</h2>
+<div class="wrap"><table>
+<thead><tr><th>Dữ liệu</th><th>Nằm ở đâu</th><th>Ai tạo / ai dùng</th></tr></thead>
+<tbody>
+<tr><td><b>Database</b> (tài khoản, ví, bet, nhật ký)</td><td>Snapshot RDS thủ công <code>blockbet-prod-YYYYMMDD-HHMMSS</code></td><td><code>down.ps1</code> tạo, chỉ giữ bản mới nhất. <code>up.ps1</code> truyền vào Terraform để RDS khôi phục từ đó.</td></tr>
+<tr><td><b>Chain</b> (block, số dư, hợp đồng đã deploy)</td><td><code>s3://blockbet-artifacts-…/chain/backup/chain-data.tar.gz</code></td><td><code>down.ps1</code> nén và tải lên. User data của EC2 chain tự giải nén khi khởi động nếu file có.</td></tr>
+</tbody></table></div>
+<div class="note"><b>Vì sao lưu cả hai cùng lúc:</b> DB ghi địa chỉ hợp đồng và ví, những thứ đó nằm trên chain. Khôi phục DB cũ với chain mới (hoặc ngược lại) sẽ lệch nhau. Vì vậy <code>up.ps1</code> dừng nếu chỉ có một trong hai, còn <code>down.ps1</code> không destroy nếu bước lưu bị lỗi.</div>
+<div class="note r"><b>Cẩn thận:</b> <code>down.ps1 -NoBackup</code> và <code>terraform destroy</code> trực tiếp đều làm <b>mất hết dữ liệu</b>. Lần destroy ngày 2026-12-09 là một lần như vậy (lúc đó chưa có script), nên tài khoản thử đã mất.</div>
+
+<h2>4. Bật tắt theo nhu cầu (envs/prod)</h2>
+<p>Đây là stack bị tạo và hủy mỗi lần. Chi phí theo giờ chủ yếu đến từ NAT, EC2, RDS và ALB. Các con số dưới đây là ước tính từ trí nhớ, <b>chưa kiểm chứng với hóa đơn</b>; tổng khi chạy đủ khoảng 0,18 USD/giờ.</p>
+<div class="wrap"><table>
+<thead><tr><th>Nhóm</th><th>Resource</th><th>Để làm gì</th><th>Phí</th></tr></thead>
+<tbody>
+<tr><td><b>Mạng</b></td><td>1 VPC, 2 subnet public, 2 subnet private, internet gateway, route table</td><td>Mạng riêng của hệ thống ở 2 vùng sẵn sàng (1a, 1b). Public cho NAT; private cho EC2 và RDS (không có IP công khai).</td><td class="cost">Miễn phí</td></tr>
+<tr><td><b>NAT</b></td><td>NAT Gateway + Elastic IP + route</td><td>Cho máy trong subnet private ra internet (kéo Docker, image từ ECR, gọi SSM). Bật bằng <code>-var=enable_nat=true</code>.</td><td class="cost">Đắt nhất, ~0,05 USD/giờ</td></tr>
+<tr><td><b>Bảo mật</b></td><td>5 security group (alb, backend, chain, rds, vpclink) và các luật ingress/egress</td><td>Tường lửa theo chuỗi: chỉ VPC Link gọi được ALB, chỉ ALB gọi được backend, chỉ backend gọi được chain và RDS.</td><td class="cost">Miễn phí</td></tr>
+<tr><td><b>IAM</b></td><td>2 role + instance profile (backend, chain)</td><td>Quyền cho EC2: backend đọc SSM, giải mã KMS, kéo ECR; chain đọc ghi S3 <code>chain/</code>. Cả hai dùng SSM Session Manager thay cho SSH.</td><td class="cost">Miễn phí</td></tr>
+<tr><td><b>Chain</b></td><td>1 EC2 t3.small, 1 ổ EBS 20 GB, 3 file cấu hình đưa lên S3</td><td>Mạng Ethereum riêng (bootnode, 2 node ký, netstats) chạy bằng docker-compose. IP cố định 10.0.10.10.</td><td class="cost">EC2 ~0,026 USD/giờ + EBS vài cent/tháng</td></tr>
+<tr><td><b>Database</b></td><td>RDS PostgreSQL db.t4g.micro + subnet group</td><td>Cơ sở dữ liệu <code>blockbetdb</code>. Mật khẩu đọc ephemeral từ SSM nên không vào state.</td><td class="cost">~0,02 USD/giờ</td></tr>
+<tr><td><b>Backend</b></td><td>2 EC2 t3.small (1a và 1b)</td><td>Chạy container Spring Boot. Nạp bí mật từ SSM khi khởi động. Hai bản để chạy song song sau ALB.</td><td class="cost">~0,026 USD/giờ mỗi máy</td></tr>
+<tr><td><b>Cân bằng tải</b></td><td>ALB internal + target group + listener</td><td>Chia tải giữa 2 backend, kiểm tra sức khỏe tại <code>/actuator/health</code>. Internal nên không ai ngoài VPC gọi trực tiếp được.</td><td class="cost">~0,02 đến 0,03 USD/giờ</td></tr>
+<tr><td><b>Cổng vào</b></td><td>API Gateway HTTP + VPC Link + stage</td><td>Địa chỉ công khai duy nhất (<code>https://…execute-api…</code>), giới hạn 20 request/giây. VPC Link nối vào ALB internal. Timeout tối đa 30 giây.</td><td class="cost">Tính theo request (chưa kiểm chứng VPC Link có phí riêng không)</td></tr>
+</tbody></table></div>
+<p class="small">Mỗi lần <code>up</code>, địa chỉ API Gateway đổi, nên phải cập nhật <code>API_BASE_URL</code> của app mobile.</p>
+
+<h2>5. Các script</h2>
+<div class="wrap"><table>
+<thead><tr><th>Script</th><th>Làm gì</th></tr></thead>
+<tbody>
+<tr><td><code>up.ps1</code></td><td>Đăng nhập AWS nếu cần, tìm bản lưu, <code>terraform plan</code>, hỏi <code>y/N</code>, apply, rồi đợi <code>/actuator/health</code> trả 200 và in API URL. Cờ <code>-Yes</code> bỏ câu hỏi.</td></tr>
+<tr><td><code>down.ps1</code></td><td>Dừng backend, dừng chain và nén lên S3, snapshot RDS, rồi destroy. Dọn snapshot cũ. <code>-NoBackup</code> bỏ qua việc lưu (mất dữ liệu). Lưu lỗi thì không destroy.</td></tr>
+<tr><td><code>reset-data.ps1</code></td><td>Xóa mọi snapshot và bản lưu chain để lần <code>up</code> sau bắt đầu với hệ thống trống.</td></tr>
+<tr><td><code>common.ps1</code></td><td>Không chạy riêng. Chứa hàm dùng chung: đăng nhập AWS, gọi terraform, tìm snapshot, kiểm tra backup, gửi lệnh qua SSM.</td></tr>
+</tbody></table></div>
+<div class="note"><b>Trạng thái:</b> cả bốn script mới chỉ qua kiểm tra cú pháp. Đường backup và khôi phục <b>chưa từng chạy thật</b>.</div>
+
+<h2>6. Tự chạy script (không cần nhờ Claude)</h2>
+
+<h3>Chuẩn bị (làm một lần)</h3>
+<ul>
+<li>Máy đã có <code>aws</code> (AWS CLI v2), <code>terraform</code> và <code>curl.exe</code> trong PATH, mở bằng Windows PowerShell hoặc terminal của VS Code.</li>
+<li>Profile AWS tên <code>blockbet</code> (đăng nhập SSO). Phiên hết hạn thì script tự mở trang đăng nhập, không cần làm trước.</li>
+<li>Trong <code>envs/prod</code> đã chạy <code>terraform init</code> (đã xong rồi, chỉ làm lại nếu clone sang máy khác).</li>
+</ul>
+
+<h3>Các lệnh</h3>
+<p>Mở terminal, chuyển vào thư mục script:</p>
+<pre><code>cd D:\Projects\BlockBet\Terraform\scripts</code></pre>
+<div class="wrap"><table>
+<thead><tr><th>Muốn</th><th>Gõ</th><th>Điều xảy ra</th></tr></thead>
+<tbody>
+<tr><td><b>Bật hệ thống</b></td><td><code>.\up.ps1</code></td><td>Đăng nhập nếu cần, hiện plan, hỏi <code>y/N</code>. Gõ <code>y</code> thì tạo, mất khoảng 15 phút, cuối cùng in <code>API URL</code>. Có bản lưu thì tự khôi phục.</td></tr>
+<tr><td><b>Tắt hệ thống, giữ dữ liệu</b></td><td><code>.\down.ps1</code></td><td>Dừng backend và chain, lưu chain lên S3, snapshot RDS, hỏi <code>y/N</code>, rồi destroy. Mất khoảng 10 đến 15 phút.</td></tr>
+<tr><td><b>Tắt, không cần dữ liệu</b></td><td><code>.\down.ps1 -NoBackup</code></td><td>Destroy luôn, <b>mất hết</b> tài khoản, ví, bet và chain. Có hỏi xác nhận.</td></tr>
+<tr><td><b>Xóa dữ liệu đã lưu</b></td><td><code>.\reset-data.ps1</code></td><td>Lần <code>up</code> sau tạo hệ thống trống. Có hỏi xác nhận.</td></tr>
+<tr><td><b>Không muốn bị hỏi</b></td><td>thêm <code>-Yes</code>, ví dụ <code>.\down.ps1 -Yes</code></td><td>Bỏ câu hỏi <code>y/N</code>. Chỉ dùng khi chắc chắn.</td></tr>
+</tbody></table></div>
+<p class="small">Nếu PowerShell báo "running scripts is disabled", chạy kiểu này thay cho gõ trực tiếp: <code>powershell -ExecutionPolicy Bypass -File .\up.ps1</code></p>
+
+<h3>Quy trình một buổi làm việc</h3>
+<div class="flow">
+  <div class="step"><b>1</b><code>.\up.ps1</code>, gõ <code>y</code>, đợi dòng "The system is UP".</div>
+  <div class="arrow">→</div>
+  <div class="step"><b>2</b>Chép <b>API URL</b> mới, đặt làm <code>API_BASE_URL</code> khi chạy app mobile (URL đổi mỗi lần up).</div>
+  <div class="arrow">→</div>
+  <div class="step"><b>3</b>Làm việc, thử API. Nếu DB trống, gán role BOOKIE lại trong bảng <code>AUTHORITIES</code> khi cần.</div>
+  <div class="arrow">→</div>
+  <div class="step"><b>4</b><code>.\down.ps1</code>, gõ <code>y</code>, đợi dòng "The system is DOWN".</div>
+</div>
+<div class="note r"><b>Đừng quên bước 4.</b> Bật xong mà không tắt thì tính tiền khoảng 0,18 USD/giờ (ước tính), qua đêm khoảng 4 USD. Sau khi <code>down</code> xong, nên vào AWS Console xem EC2, RDS, NAT Gateway, Load Balancer đều trống.</div>
+
+<h3>Khi có sự cố</h3>
+<ul>
+<li><b><code>up</code> báo lỗi giữa chừng:</b> chạy lại <code>.\up.ps1</code>, Terraform tạo tiếp phần còn thiếu, không tạo trùng. Nếu không muốn tiếp tục thì chạy <code>.\down.ps1 -NoBackup</code> để dọn.</li>
+<li><b><code>up</code> báo "The saved data is incomplete":</b> chỉ có snapshot hoặc chỉ có backup chain. Chạy <code>.\reset-data.ps1</code> để bắt đầu lại từ trống.</li>
+<li><b><code>down</code> báo lỗi ở bước lưu dữ liệu:</b> script <b>dừng và không destroy</b>, nên hệ thống vẫn đang chạy. Đọc lỗi, sửa rồi chạy lại <code>.\down.ps1</code>. Backend đã bị dừng, nếu muốn dùng tiếp thì khởi động lại container bằng SSM.</li>
+<li><b>Muốn xem địa chỉ hiện tại:</b> <code>terraform -chdir=..\envs\prod output api_url</code> (chỉ có khi hệ thống đang bật).</li>
+<li><b>Đăng nhập AWS thủ công:</b> <code>aws sso login --profile blockbet</code></li>
+</ul>
+<div class="note"><b>Lưu ý trung thực:</b> bốn script mới chạy lần đầu hôm nay, nên đường <code>down</code> (backup) và khôi phục chưa được kiểm chứng. Trước khi tin vào chúng cho dữ liệu quan trọng, hãy chạy thử đủ vòng up, down, up và kiểm tra dữ liệu còn lại.</div>
+
+<h2>7. Mỗi file trong thư mục Terraform</h2>
+
+<details open>
+<summary>bootstrap/ — dựng chỗ lưu state (chạy một lần)</summary>
+<div class="wrap"><table>
+<tbody>
+<tr><td><code>main.tf</code></td><td>Bucket S3 chứa state: versioning, mã hóa, chặn công khai, policy chỉ cho truy cập qua HTTPS.</td></tr>
+<tr><td><code>variables.tf</code>, <code>outputs.tf</code>, <code>versions.tf</code></td><td>Region và profile AWS; xuất tên bucket cùng đoạn cấu hình backend để dán vào stack khác; khóa phiên bản Terraform và provider.</td></tr>
+<tr><td><code>terraform.tfstate</code></td><td>State của chính stack này, <b>nằm trong máy</b> (không thể lưu trong bucket mà nó đang tạo). Đừng xóa file này.</td></tr>
+</tbody></table></div>
+</details>
+
+<details open>
+<summary>envs/persistent/ — kho cố định, luôn tồn tại</summary>
+<div class="wrap"><table>
+<tbody>
+<tr><td><code>main.tf</code></td><td>ECR repository (kèm chính sách giữ 5 image) và bucket artifacts (versioning, mã hóa, vòng đời 30 ngày, policy).</td></tr>
+<tr><td><code>kms.tf</code></td><td>KMS key <code>blockbet-wallet</code> và alias, chặn xóa.</td></tr>
+<tr><td><code>ssm.tf</code></td><td>4 ô tham số bí mật (giá trị tạm <code>CHANGE_ME</code>, điền thật bằng CLI, <code>ignore_changes</code> để Terraform không ghi đè).</td></tr>
+<tr><td><code>backend.tf</code>, <code>versions.tf</code>, <code>variables.tf</code>, <code>outputs.tf</code></td><td>Trỏ state lên S3, khóa phiên bản, biến, và xuất ECR URL / ARN KMS / tên tham số / tên bucket.</td></tr>
+</tbody></table></div>
+</details>
+
+<details open>
+<summary>envs/prod/ — hệ thống bật tắt (56 resource)</summary>
+<div class="wrap"><table>
+<tbody>
+<tr><td><code>network.tf</code></td><td>VPC, subnet public và private, internet gateway, route table.</td></tr>
+<tr><td><code>nat.tf</code></td><td>NAT Gateway, Elastic IP, route private đi qua NAT. Điều kiện <code>enable_nat</code>.</td></tr>
+<tr><td><code>security_groups.tf</code></td><td>5 security group và từng luật cho phép lưu lượng.</td></tr>
+<tr><td><code>iam.tf</code></td><td>Role, policy và instance profile cho EC2 backend và chain.</td></tr>
+<tr><td><code>rds.tf</code></td><td>Mật khẩu ephemeral từ SSM, subnet group, RDS. Hỗ trợ khôi phục từ snapshot qua biến <code>db_snapshot_id</code>.</td></tr>
+<tr><td><code>chain.tf</code> + <code>chain_userdata.sh.tftpl</code></td><td>EC2 chain, ổ EBS, đưa file cấu hình lên S3. Template user data: cài Docker, gắn ổ, khôi phục backup nếu có, tải cấu hình, chạy compose.</td></tr>
+<tr><td><code>backend_ec2.tf</code> + <code>backend_userdata.sh.tftpl</code></td><td>2 EC2 backend. Template: cài Docker, đăng nhập ECR, đọc SSM thành file env, chạy container.</td></tr>
+<tr><td><code>alb.tf</code></td><td>ALB internal, target group (health check), listener cổng 80.</td></tr>
+<tr><td><code>apigw.tf</code></td><td>VPC Link, API HTTP, integration tới ALB, route <code>$default</code>, stage có giới hạn tốc độ.</td></tr>
+<tr><td><code>variables.tf</code>, <code>outputs.tf</code>, <code>versions.tf</code>, <code>backend.tf</code></td><td>Biến (cỡ máy, phiên bản DB, <code>enable_nat</code>, snapshot…), đầu ra (API URL, id máy…), khóa phiên bản, và trỏ state lên S3.</td></tr>
+<tr><td><code>*.tfplan</code></td><td>File plan lưu tạm của các lần chạy trước (network, rds, chain, alb, destroy…). Không cần giữ, có thể xóa an toàn.</td></tr>
+</tbody></table></div>
+</details>
+
+<details open>
+<summary>Các file khác</summary>
+<div class="wrap"><table>
+<tbody>
+<tr><td><code>scripts/</code></td><td>Bốn script PowerShell ở mục 5.</td></tr>
+<tr><td><code>PROGRESS.md</code></td><td>Nhật ký tiến độ, quyết định và việc còn lại (không đưa lên git).</td></tr>
+<tr><td><code>.terraform/</code>, <code>.terraform.lock.hcl</code></td><td>Do Terraform sinh: bản provider đã tải và khóa phiên bản. Không sửa tay.</td></tr>
+</tbody></table></div>
+</details>
+
+<h2>8. Việc còn lại</h2>
+<ul>
+<li>Chạy thử <code>up.ps1</code> với hệ thống trống, đăng ký tài khoản, <code>down.ps1</code>, rồi <code>up.ps1</code> lần hai để xác nhận dữ liệu quay lại.</li>
+<li>Workflow tự động hủy mỗi đêm và budget alert (cảnh báo chi phí).</li>
+<li>Trỏ app mobile vào API URL; gán role BOOKIE sau mỗi lần DB trống.</li>
+<li>Xử lý timeout 30 giây của API Gateway với thao tác ghi lên chain.</li>
+</ul>
+
+<footer>Giá tiền trong trang này là ước tính từ trí nhớ, chưa đối chiếu với hóa đơn AWS thật. Số liệu resource lấy từ code trong thư mục Terraform ngày 2026-12-11.</footer>
+</main>
+</body>
+</html>

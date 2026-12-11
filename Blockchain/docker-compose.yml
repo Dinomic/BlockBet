@@ -178,6 +178,19 @@ services:
             fi
           done
         ) &
+
+        # Do not start sealing before node1 has produced block 1 (give up after 2 minutes). With 2 signers, if both
+        # nodes start together on an empty chain they each seal their own block 1 before they see each other, the
+        # chain forks, each node then reports "signed recently, must wait for others", and nothing is mined again.
+        # A chain that already has blocks (restored from a backup, or a restart) passes this wait at once.
+        i=0
+        while [ $$i -lt 120 ]; do
+          H=$$(geth attach --exec "eth.blockNumber" http://172.20.0.101:8545 2>/dev/null | tr -d '\r\n')
+          if [ -n "$$H" ] && [ "$$H" -ge 1 ] 2>/dev/null; then break; fi
+          i=$$((i + 1))
+          sleep 1
+        done
+
         exec geth \
           --ipcdisable \
           --networkid 12345 \

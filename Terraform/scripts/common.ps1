@@ -3,6 +3,9 @@
 
 $ErrorActionPreference = 'Stop'
 
+# Without this the AWS CLI shows long output in a pager ("-- More --") and waits for a key press.
+$env:AWS_PAGER = ''
+
 $ProfileName = 'blockbet'
 $Region = 'ap-southeast-1'
 $TerraformDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'envs\prod'
