@@ -13,6 +13,11 @@ output "secret_parameter_names" {
   value       = [for p in aws_ssm_parameter.secret : p.name]
 }
 
+output "api_url" {
+  description = "Permanent public HTTPS address of the API (use it as API_BASE_URL when building the mobile app)."
+  value       = aws_apigatewayv2_stage.default.invoke_url
+}
+
 output "artifacts_bucket" {
   description = "Bucket for the chain backup."
   value       = aws_s3_bucket.artifacts.bucket

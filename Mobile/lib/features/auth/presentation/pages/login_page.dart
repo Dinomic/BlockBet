@@ -6,6 +6,8 @@ import '../../../../core/router/routes.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../core/widgets/brand_logo.dart';
+import '../../../../core/widgets/sandbox_widgets.dart';
+import '../../../../core/widgets/secret_long_press.dart';
 import '../bloc/auth_bloc.dart';
 import '../widgets/auth_form_widgets.dart';
 
@@ -56,7 +58,20 @@ class _LoginPageState extends State<LoginPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const Align(alignment: Alignment.centerLeft, child: BrandLogo()),
+                          Row(
+                            children: [
+                              // Hidden: hold the logo for 3 s to open the live / sandbox switch.
+                              SecretLongPress(
+                                onTriggered: () {
+                                  context.read<AuthBloc>().add(const AuthErrorDismissed());
+                                  context.push(Routes.mode);
+                                },
+                                child: const BrandLogo(),
+                              ),
+                              const Spacer(),
+                              const SandboxChip(),
+                            ],
+                          ),
                           const SizedBox(height: 28),
                           Text('Welcome back', style: theme.textTheme.headlineMedium),
                           const SizedBox(height: 8),

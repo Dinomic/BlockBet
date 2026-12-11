@@ -4,6 +4,9 @@ class Routes {
   static const splash = '/splash';
   static const login = '/login';
   static const signUp = '/sign-up';
+
+  /// Hidden screen to switch between the live server and the sandbox (long-press the login logo).
+  static const mode = '/mode';
   static const home = '/';
   static const bets = '/bets';
   static const createBet = '/bets/create';

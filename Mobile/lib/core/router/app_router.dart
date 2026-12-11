@@ -14,6 +14,7 @@ import '../../features/bet/presentation/pages/bet_detail_page.dart';
 import '../../features/bet/presentation/pages/bets_list_page.dart';
 import '../../features/bet/presentation/pages/create_bet_page.dart';
 import '../../features/profile/presentation/bloc/profile_bloc.dart';
+import '../../features/sandbox/presentation/pages/mode_switch_page.dart';
 import '../../features/profile/presentation/pages/profile_page.dart';
 import '../di/injection.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
@@ -36,7 +37,7 @@ GoRouter createRouter(AuthBloc authBloc) {
     redirect: (context, state) {
       final status = authBloc.state.status;
       final loc = state.matchedLocation;
-      final onAuthPage = loc == Routes.login || loc == Routes.signUp;
+      final onAuthPage = loc == Routes.login || loc == Routes.signUp || loc == Routes.mode;
 
       switch (status) {
         case AuthStatus.unknown:
@@ -54,6 +55,8 @@ GoRouter createRouter(AuthBloc authBloc) {
       ),
       GoRoute(path: Routes.login, builder: (_, _) => const LoginPage()),
       GoRoute(path: Routes.signUp, builder: (_, _) => const SignUpPage()),
+      // Only reachable while logged out (the redirect above treats it as an auth page).
+      GoRoute(path: Routes.mode, builder: (_, _) => const ModeSwitchPage()),
       StatefulShellRoute.indexedStack(
         // Wallets are shared by Home (summary) and the Wallets tab.
         builder: (_, _, shell) => BlocProvider(

@@ -22,6 +22,7 @@ class ApiClient {
               receiveTimeout: const Duration(seconds: 15),
               contentType: Headers.jsonContentType,
             )) {
+    _liveAdapter = this.dio.httpClientAdapter;
     this.dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) async {
         // Auth endpoints are public; every other call carries the access token.
@@ -62,6 +63,15 @@ class ApiClient {
 
   final Dio dio;
 
+  /// The adapter that really goes to the network, kept so sandbox mode can be switched off again.
+  late final HttpClientAdapter _liveAdapter;
+
+  /// Answers every request with [sandbox] (a mock server inside the app) instead of the network;
+  /// `null` goes back to the real backend.
+  void useSandbox(HttpClientAdapter? sandbox) {
+    dio.httpClientAdapter = sandbox ?? _liveAdapter;
+  }
+
   /// Reads the stored refresh token.
   final TokenProvider? refreshTokenProvider;
 
@@ -91,7 +101,8 @@ class ApiClient {
         connectTimeout: dio.options.connectTimeout,
         receiveTimeout: dio.options.receiveTimeout,
         contentType: Headers.jsonContentType,
-      ));
+      ))
+        ..httpClientAdapter = dio.httpClientAdapter; // same destination (network or sandbox)
       final response = await plain.post<dynamic>(
         '/auth/refresh',
         data: {'refreshToken': refreshToken},

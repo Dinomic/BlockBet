@@ -38,6 +38,9 @@ import '../../features/wallet/domain/usecases/transfer_tokens.dart';
 import '../../features/wallet/presentation/bloc/transfer_bloc.dart';
 import '../../features/wallet/presentation/bloc/wallets_bloc.dart';
 import '../network/api_client.dart';
+import '../sandbox/app_mode.dart';
+import '../sandbox/sandbox_http_adapter.dart';
+import '../sandbox/sandbox_store.dart';
 
 final sl = GetIt.instance;
 
@@ -45,18 +48,30 @@ Future<void> configureDependencies() async {
   // External
   sl.registerLazySingleton<FlutterSecureStorage>(() => const FlutterSecureStorage());
 
+  // Sandbox: a mock backend inside the app (accounts, wallets, bets kept on the phone).
+  final appMode = AppModeController(sl());
+  await appMode.load();
+  sl.registerSingleton<AppModeController>(appMode);
+  sl.registerLazySingleton(() => SandboxStore(sl()));
+  sl.registerLazySingleton(() => SandboxHttpAdapter(sl()));
+
   // Auth - data
   sl.registerLazySingleton<AuthLocalDataSource>(() => AuthLocalDataSourceImpl(sl()));
-  sl.registerLazySingleton<ApiClient>(
-    () => ApiClient(
+  sl.registerLazySingleton<ApiClient>(() {
+    final client = ApiClient(
       tokenProvider: () => sl<AuthLocalDataSource>().readToken(),
       refreshTokenProvider: () => sl<AuthLocalDataSource>().readRefreshToken(),
       onTokensRefreshed: (access, refresh) =>
           sl<AuthLocalDataSource>().saveTokens(accessToken: access, refreshToken: refresh),
       // Refresh token rejected by the server: drop the session and go back to login.
       onSessionExpired: () async => sl<AuthBloc>().add(const LogoutRequested()),
-    ),
-  );
+    );
+    // Every request goes to the mock server while the app is in sandbox mode, to the network otherwise.
+    void applyMode() => client.useSandbox(appMode.isSandbox ? sl<SandboxHttpAdapter>() : null);
+    applyMode();
+    appMode.addListener(applyMode);
+    return client;
+  });
   sl.registerLazySingleton<AuthRemoteDataSource>(() => AuthRemoteDataSourceImpl(sl()));
   sl.registerLazySingleton<AuthRepository>(
     () => AuthRepositoryImpl(remote: sl(), local: sl()),

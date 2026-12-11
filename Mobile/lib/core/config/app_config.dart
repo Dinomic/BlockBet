@@ -1,10 +1,11 @@
 class AppConfig {
   AppConfig._();
 
-  /// Override with: flutter run --dart-define=API_BASE_URL=http://192.168.1.10:8080
-  /// Default 10.0.2.2 is the host machine as seen from the Android emulator.
+  /// The permanent address of the API on AWS (API Gateway, it does not change when the system is
+  /// brought down and up). Override it for another backend, e.g. the local one from the Android emulator:
+  ///   flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:8080',
+    defaultValue: 'https://axt2kxvv22.execute-api.ap-southeast-1.amazonaws.com',
   );
 }

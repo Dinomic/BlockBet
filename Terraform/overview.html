@@ -85,7 +85,7 @@ footer{margin-top:50px;color:var(--muted);font-size:.85rem}
     <span class="tag a">BẬT TẮT THEO NHU CẦU</span>
     <h3>Hệ thống đang chạy</h3>
     <p class="small"><code>up.ps1</code> tạo, <code>down.ps1</code> hủy. Tốn tiền theo giờ khi đang bật.</p>
-    <p class="mono small">envs/prod/ (56 resource)</p>
+    <p class="mono small">envs/prod/ (khoảng 54 resource)</p>
   </div>
 </div>
 
@@ -107,6 +107,7 @@ footer{margin-top:50px;color:var(--muted);font-size:.85rem}
 <tr><td><b>ECR repository</b><br><span class="small"><code>blockbet-backend</code></span></td><td>Kho chứa image Docker của backend. EC2 backend kéo image từ đây khi khởi động. Chính sách giữ 5 image mới nhất.</td><td class="cost">Vài cent (theo GB lưu)</td></tr>
 <tr><td><b>S3 bucket artifacts</b><br><span class="small"><code>blockbet-artifacts-…</code></span></td><td>Chứa file cấu hình chain (compose, genesis) và <b>bản backup dữ liệu chain</b>. Có versioning, phiên bản cũ tự xóa sau 30 ngày.</td><td class="cost">Vài cent (theo GB lưu)</td></tr>
 <tr><td><b>KMS key</b><br><span class="small">alias <code>blockbet-wallet</code></span></td><td>Khóa bọc khóa AES mã hóa private key của ví. Mất khóa này thì <b>không giải mã lại được ví</b> trong DB, nên được chặn xóa (<code>prevent_destroy</code>).</td><td class="cost">Khoảng 1 USD/tháng (từ trí nhớ, chưa kiểm chứng)</td></tr>
+<tr><td><b>API Gateway + stage</b><br><span class="small"><code>blockbet-prod</code> (HTTP API)</span></td><td>Cổng vào công khai với địa chỉ <b>cố định</b> (app mobile ghi sẵn). Chỉ API và stage ở đây (giới hạn 20 request/giây). Route và VPC Link do prod gắn vào khi bật. Chặn xóa bằng <code>prevent_destroy</code>.</td><td class="cost">Tính theo request, gần 0 khi không ai gọi (giá chưa kiểm chứng)</td></tr>
 <tr><td><b>4 tham số SSM</b><br><span class="small"><code>/blockbet/prod/…</code></span></td><td>Chỗ để bí mật: <code>jwt-secret-key</code>, <code>main-account-private-key</code>, <code>wallet-wrapped-key</code>, <code>db-password</code>. Terraform chỉ tạo ô trống, giá trị điền bằng CLI để không lọt vào state.</td><td class="cost">Miễn phí (loại Standard)</td></tr>
 </tbody></table></div>
 <div class="note">Mọi resource ở lớp này đặt <code>prevent_destroy</code> (trừ bucket state): Terraform sẽ từ chối xóa nếu lỡ chạy destroy nhầm stack. Lớp này không nằm trong <code>down.ps1</code>.</div>
@@ -134,9 +135,9 @@ footer{margin-top:50px;color:var(--muted);font-size:.85rem}
 <tr><td><b>Database</b></td><td>RDS PostgreSQL db.t4g.micro + subnet group</td><td>Cơ sở dữ liệu <code>blockbetdb</code>. Mật khẩu đọc ephemeral từ SSM nên không vào state.</td><td class="cost">~0,02 USD/giờ</td></tr>
 <tr><td><b>Backend</b></td><td>2 EC2 t3.small (1a và 1b)</td><td>Chạy container Spring Boot. Nạp bí mật từ SSM khi khởi động. Hai bản để chạy song song sau ALB.</td><td class="cost">~0,026 USD/giờ mỗi máy</td></tr>
 <tr><td><b>Cân bằng tải</b></td><td>ALB internal + target group + listener</td><td>Chia tải giữa 2 backend, kiểm tra sức khỏe tại <code>/actuator/health</code>. Internal nên không ai ngoài VPC gọi trực tiếp được.</td><td class="cost">~0,02 đến 0,03 USD/giờ</td></tr>
-<tr><td><b>Cổng vào</b></td><td>API Gateway HTTP + VPC Link + stage</td><td>Địa chỉ công khai duy nhất (<code>https://…execute-api…</code>), giới hạn 20 request/giây. VPC Link nối vào ALB internal. Timeout tối đa 30 giây.</td><td class="cost">Tính theo request (chưa kiểm chứng VPC Link có phí riêng không)</td></tr>
+<tr><td><b>Cổng vào</b></td><td>VPC Link + integration + route (API và stage nằm ở persistent)</td><td>VPC Link là đường hầm riêng từ API Gateway vào ALB internal; route <code>$default</code> chuyển mọi request tới backend. Timeout tối đa 30 giây. Khi prod tắt, API vẫn còn nhưng không có route nên trả 404.</td><td class="cost">VPC Link: chưa kiểm chứng có phí riêng không</td></tr>
 </tbody></table></div>
-<p class="small">Mỗi lần <code>up</code>, địa chỉ API Gateway đổi, nên phải cập nhật <code>API_BASE_URL</code> của app mobile.</p>
+<p class="small">Địa chỉ API <b>không đổi</b> qua các lần up/down vì API Gateway và stage nằm ở persistent: <code>https://axt2kxvv22.execute-api.ap-southeast-1.amazonaws.com/</code>. Dùng làm <code>API_BASE_URL</code> của app mobile một lần là đủ.</p>
 
 <h2>5. Các script</h2>
 <div class="wrap"><table>
@@ -145,6 +146,10 @@ footer{margin-top:50px;color:var(--muted);font-size:.85rem}
 <tr><td><code>up.ps1</code></td><td>Đăng nhập AWS nếu cần, tìm bản lưu, <code>terraform plan</code>, hỏi <code>y/N</code>, apply, rồi đợi <code>/actuator/health</code> trả 200 và in API URL. Cờ <code>-Yes</code> bỏ câu hỏi.</td></tr>
 <tr><td><code>down.ps1</code></td><td>Dừng backend, dừng chain và nén lên S3, snapshot RDS, rồi destroy. Dọn snapshot cũ. <code>-NoBackup</code> bỏ qua việc lưu (mất dữ liệu). Lưu lỗi thì không destroy.</td></tr>
 <tr><td><code>reset-data.ps1</code></td><td>Xóa mọi snapshot và bản lưu chain để lần <code>up</code> sau bắt đầu với hệ thống trống.</td></tr>
+<tr><td><code>build-push.ps1</code></td><td>Build image backend (trong WSL) và đẩy lên ECR với hai tag: tag cố định theo ngày giờ (để rollback) và <code>latest</code>.</td></tr>
+<tr><td><code>deploy.ps1</code></td><td>Cập nhật container backend trên máy <b>đang chạy</b>, từng máy một, tự quay lại bản cũ nếu bản mới không lên UP. <code>-Tag</code> để chọn tag. Chưa chạy thử.</td></tr>
+<tr><td><code>api-test.ps1</code></td><td>Gọi 5 endpoint (sign-up, login, tạo ví, thông tin, danh sách ví) bằng curl. Mày tự gõ email và mật khẩu.</td></tr>
+<tr><td><code>logs.ps1</code></td><td>Xem log EC2 qua SSM: <code>-Target backend-a|backend-b|chain</code>, <code>-Kind setup</code>, <code>-Match 'regex'</code>, <code>-Lines n</code>.</td></tr>
 <tr><td><code>common.ps1</code></td><td>Không chạy riêng. Chứa hàm dùng chung: đăng nhập AWS, gọi terraform, tìm snapshot, kiểm tra backup, gửi lệnh qua SSM.</td></tr>
 </tbody></table></div>
 <div class="note"><b>Trạng thái:</b> cả bốn script mới chỉ qua kiểm tra cú pháp. Đường backup và khôi phục <b>chưa từng chạy thật</b>.</div>
@@ -176,7 +181,7 @@ footer{margin-top:50px;color:var(--muted);font-size:.85rem}
 <div class="flow">
   <div class="step"><b>1</b><code>.\up.ps1</code>, gõ <code>y</code>, đợi dòng "The system is UP".</div>
   <div class="arrow">→</div>
-  <div class="step"><b>2</b>Chép <b>API URL</b> mới, đặt làm <code>API_BASE_URL</code> khi chạy app mobile (URL đổi mỗi lần up).</div>
+  <div class="step"><b>2</b>Dùng <b>API URL</b> cố định làm <code>API_BASE_URL</code> khi chạy app mobile (không đổi qua các lần up).</div>
   <div class="arrow">→</div>
   <div class="step"><b>3</b>Làm việc, thử API. Nếu DB trống, gán role BOOKIE lại trong bảng <code>AUTHORITIES</code> khi cần.</div>
   <div class="arrow">→</div>
@@ -218,7 +223,7 @@ footer{margin-top:50px;color:var(--muted);font-size:.85rem}
 </details>
 
 <details open>
-<summary>envs/prod/ — hệ thống bật tắt (56 resource)</summary>
+<summary>envs/prod/ — hệ thống bật tắt (khoảng 54 resource)</summary>
 <div class="wrap"><table>
 <tbody>
 <tr><td><code>network.tf</code></td><td>VPC, subnet public và private, internet gateway, route table.</td></tr>
@@ -229,7 +234,7 @@ footer{margin-top:50px;color:var(--muted);font-size:.85rem}
 <tr><td><code>chain.tf</code> + <code>chain_userdata.sh.tftpl</code></td><td>EC2 chain, ổ EBS, đưa file cấu hình lên S3. Template user data: cài Docker, gắn ổ, khôi phục backup nếu có, tải cấu hình, chạy compose.</td></tr>
 <tr><td><code>backend_ec2.tf</code> + <code>backend_userdata.sh.tftpl</code></td><td>2 EC2 backend. Template: cài Docker, đăng nhập ECR, đọc SSM thành file env, chạy container.</td></tr>
 <tr><td><code>alb.tf</code></td><td>ALB internal, target group (health check), listener cổng 80.</td></tr>
-<tr><td><code>apigw.tf</code></td><td>VPC Link, API HTTP, integration tới ALB, route <code>$default</code>, stage có giới hạn tốc độ.</td></tr>
+<tr><td><code>apigw.tf</code></td><td>VPC Link, integration tới ALB, route <code>$default</code>. API và stage không nằm ở đây mà ở <code>envs/persistent/apigw.tf</code>; file này tìm API theo tên <code>blockbet-prod</code>.</td></tr>
 <tr><td><code>variables.tf</code>, <code>outputs.tf</code>, <code>versions.tf</code>, <code>backend.tf</code></td><td>Biến (cỡ máy, phiên bản DB, <code>enable_nat</code>, snapshot…), đầu ra (API URL, id máy…), khóa phiên bản, và trỏ state lên S3.</td></tr>
 <tr><td><code>*.tfplan</code></td><td>File plan lưu tạm của các lần chạy trước (network, rds, chain, alb, destroy…). Không cần giữ, có thể xóa an toàn.</td></tr>
 </tbody></table></div>

@@ -1,6 +1,6 @@
 output "api_url" {
   description = "Public HTTPS address of the API (use it as API_BASE_URL in the mobile app)."
-  value       = aws_apigatewayv2_stage.default.invoke_url
+  value       = "https://${local.api_id}.execute-api.${var.region}.amazonaws.com" # same value as the persistent stack's api_url
 }
 
 output "alb_dns_name" {

@@ -11,14 +11,18 @@ resource "aws_apigatewayv2_vpc_link" "main" {
   tags = { Name = "blockbet-prod" }
 }
 
-resource "aws_apigatewayv2_api" "main" {
+# The API and its stage belong to the persistent stack (so the address survives destroy); looked up here by name.
+data "aws_apigatewayv2_apis" "main" {
   name          = "blockbet-prod"
   protocol_type = "HTTP"
-  description   = "BlockBet backend"
+}
+
+locals {
+  api_id = one(data.aws_apigatewayv2_apis.main.ids)
 }
 
 resource "aws_apigatewayv2_integration" "alb" {
-  api_id             = aws_apigatewayv2_api.main.id
+  api_id             = local.api_id
   integration_type   = "HTTP_PROXY"
   integration_method = "ANY"
   integration_uri    = aws_lb_listener.http.arn # for a VPC link the target is the listener of the load balancer
@@ -27,23 +31,18 @@ resource "aws_apigatewayv2_integration" "alb" {
 
   payload_format_version = "1.0" # the only version HTTP_PROXY through a VPC link supports
   timeout_milliseconds   = 30000 # the maximum API Gateway allows; bet writes wait for the chain to mine the transaction
+
+  lifecycle {
+    precondition {
+      condition     = local.api_id != null
+      error_message = "The API 'blockbet-prod' does not exist. Apply envs/persistent first: it owns the API."
+    }
+  }
 }
 
 # One catch-all route: every path and method goes to the backend, which does its own authentication.
 resource "aws_apigatewayv2_route" "default" {
-  api_id    = aws_apigatewayv2_api.main.id
+  api_id    = local.api_id
   route_key = "$default"
   target    = "integrations/${aws_apigatewayv2_integration.alb.id}"
-}
-
-resource "aws_apigatewayv2_stage" "default" {
-  api_id      = aws_apigatewayv2_api.main.id
-  name        = "$default"
-  auto_deploy = true
-
-  # A safety net against a runaway client: requests per second above this get 429 instead of reaching the backend.
-  default_route_settings {
-    throttling_rate_limit  = 20
-    throttling_burst_limit = 50
-  }
 }
