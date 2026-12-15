@@ -37,7 +37,8 @@ public class BBTransactionReceipt {
     private Integer gasUsed;
 
     @Column(name = "EFFECTIVE_GAS_PRICE")
-    private Integer effectiveGasPrice;
+    /** Wei per gas. A long: a public network's gas price goes over the 2.1 gwei an int holds. */
+    private Long effectiveGasPrice;
 
     /** null = broadcast but not confirmed yet, true = confirmed successful, false = failed. */
     @Column(name = "IS_SUCCESS")
@@ -140,12 +141,18 @@ public class BBTransactionReceipt {
         this.gasUsed = gasUsed;
     }
 
-    public Integer getEffectiveGasPrice() {
+    public Long getEffectiveGasPrice() {
         return effectiveGasPrice;
     }
 
-    public void setEffectiveGasPrice(Integer effectiveGasPrice) {
+    public void setEffectiveGasPrice(Long effectiveGasPrice) {
         this.effectiveGasPrice = effectiveGasPrice;
+    }
+
+    /** From a node's receipt value; one that does not fit a long is stored as the maximum instead of wrapping. */
+    public void setEffectiveGasPrice(BigInteger effectiveGasPrice) {
+        this.effectiveGasPrice = effectiveGasPrice == null ? null
+            : effectiveGasPrice.bitLength() < 64 ? effectiveGasPrice.longValue() : Long.MAX_VALUE;
     }
 
     public Boolean getSuccess() {

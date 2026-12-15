@@ -45,11 +45,13 @@ security:
     secretKey: "superSecretKeyNoOneCanGuess"
 blockchain:
   network:
-    url: "http://localhost:8301"
-    chainId: 12345
+    url: ${BLOCKCHAIN_RPC_URL}  # Ethereum's Sepolia test net
+    chainId: 11155111
   mainAccount:
-    address: "0x4f1809cf76a8946d615cb546271cae3ea36328ed"
-    privateKey: "0xbe4b83a3bff4fd9ec8b060e68fab18a2c0f78ac3943865931dcb73e6303dc48c"
+    address: ${MAIN_ACCOUNT_ADDRESS}
+    privateKey: ${MAIN_ACCOUNT_PRIVATE_KEY}
+  token:
+    address: ${TOKEN_ADDRESS}   # ERC-20 contract used for bets and transfers (TTT on Sepolia)
 management:
   endpoints:
     web:

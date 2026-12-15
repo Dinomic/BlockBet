@@ -56,7 +56,7 @@ public class TransferReceiptTracker {
         record.setBlockNumber(clampToInt(receipt.getBlockNumber()));
         record.setGasUsed(clampToInt(receipt.getGasUsed()));
         if (receipt.getEffectiveGasPrice() != null) {
-            record.setEffectiveGasPrice(clampToInt(Numeric.decodeQuantity(receipt.getEffectiveGasPrice())));
+            record.setEffectiveGasPrice(Numeric.decodeQuantity(receipt.getEffectiveGasPrice()));
         }
         if (receipt.isStatusOK()) {
             record.setSuccess(true);

@@ -70,7 +70,7 @@ public class BetService implements IBetService {
         result.setBlockHash(receipt.getBlockHash());
         result.setBlockNumber(receipt.getBlockNumber().intValue());
         result.setGasUsed(receipt.getGasUsed().intValue());
-        result.setEffectiveGasPrice(Numeric.decodeQuantity(receipt.getEffectiveGasPrice()).intValue());
+        result.setEffectiveGasPrice(Numeric.decodeQuantity(receipt.getEffectiveGasPrice()));
         result.setAmount(amount);
         result.setSuccess(success);
         return result;

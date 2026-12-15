@@ -109,7 +109,7 @@ class BetStakeReceiptTest {
         assertEquals("0xblock", row.getBlockHash());
         assertEquals(16, row.getBlockNumber());
         assertEquals(21000, row.getGasUsed());
-        assertEquals(7, row.getEffectiveGasPrice());
+        assertEquals(7L, row.getEffectiveGasPrice());
         assertEquals(STAKE, row.getAmount());
     }
 }

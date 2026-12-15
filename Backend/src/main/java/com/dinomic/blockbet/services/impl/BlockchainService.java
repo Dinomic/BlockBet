@@ -138,7 +138,7 @@ public class BlockchainService implements IBlockchainService {
         result.setBlockHash(receipt.getBlockHash());
         result.setBlockNumber(receipt.getBlockNumber().intValue());
         result.setGasUsed(receipt.getGasUsed().intValue());
-        result.setEffectiveGasPrice(Integer.parseInt(receipt.getEffectiveGasPrice().substring(3), 16));
+        result.setEffectiveGasPrice(Numeric.decodeQuantity(receipt.getEffectiveGasPrice()));
         result.setSuccess(Boolean.TRUE.equals(isSuccess));
 
         return result;
