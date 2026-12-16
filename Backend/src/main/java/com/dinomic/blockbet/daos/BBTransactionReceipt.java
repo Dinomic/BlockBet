@@ -47,7 +47,7 @@ public class BBTransactionReceipt {
     @Column(name = "IDEMPOTENCY_KEY")
     private String idempotencyKey;
 
-    /** Wei moved, when the receipt is about a known amount; null otherwise. */
+    /** Amount of the app's token (smallest unit), when the receipt is about a known amount; null otherwise. */
     @Column(name = "AMOUNT", precision = 78, scale = 0)
     private BigInteger amount;
 

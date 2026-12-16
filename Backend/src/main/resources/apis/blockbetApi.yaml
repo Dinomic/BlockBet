@@ -374,6 +374,12 @@ components:
     WalletsGetResponse:
       type: object
       properties:
+        tokenSymbol:
+          description: symbol of the token every wallet `balance` is in (for example TTT)
+          type: string
+        tokenDecimals:
+          description: 1 token = 10^tokenDecimals of the smallest unit that `balance` is in
+          type: integer
         wallets:
           type: array
           items:
@@ -390,7 +396,7 @@ components:
         publicKey:
           type: string
         balance:
-          description: account balance in wei
+          description: token balance in the token's smallest unit (see tokenSymbol / tokenDecimals of the list)
           type: number
 
     WalletPostResponse:

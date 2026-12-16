@@ -51,7 +51,9 @@ blockchain:
     address: ${MAIN_ACCOUNT_ADDRESS}
     privateKey: ${MAIN_ACCOUNT_PRIVATE_KEY}
   token:
-    address: ${TOKEN_ADDRESS}   # ERC-20 contract used for bets and transfers (TTT on Sepolia)
+    address: ${TOKEN_ADDRESS}   # ERC-20 contract (with EIP-2612 permit) used for bets and transfers
+  faucet:
+    token-amount: 100          # whole tokens a new wallet receives; no ETH, mainAccount pays the gas
 management:
   endpoints:
     web:

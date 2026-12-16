@@ -12,7 +12,8 @@ public interface IBlockchainService {
 
     Wallet createWallet(Account account) throws Exception;
 
-    void transferEthFromFaucet(String address, Integer etherAmount);
+    /** Gives a new wallet its starter tokens from mainAccount (no ETH: mainAccount pays all network fees). */
+    void transferTokenFromFaucet(String address);
 
     Map<String, BigInteger> getWalletBalances(@NotNull List<String> walletAddresses);
 

@@ -11,11 +11,18 @@ import com.dinomic.blockbet.exceptions.BlockBetException;
 import com.dinomic.blockbet.repositories.IBBTransactionReceiptRepo;
 import com.dinomic.blockbet.repositories.IWalletRepo;
 import com.dinomic.blockbet.services.IBlockchainService;
+import com.dinomic.blockbet.services.ITokenService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.web3j.abi.FunctionEncoder;
+import org.web3j.abi.TypeReference;
+import org.web3j.abi.datatypes.Address;
+import org.web3j.abi.datatypes.Bool;
+import org.web3j.abi.datatypes.Function;
+import org.web3j.abi.datatypes.generated.Uint256;
 import org.web3j.crypto.Credentials;
 import org.web3j.crypto.Hash;
 import org.web3j.crypto.RawTransaction;
@@ -23,18 +30,18 @@ import org.web3j.crypto.TransactionEncoder;
 import org.web3j.crypto.Keys;
 import org.web3j.protocol.Web3j;
 import org.web3j.protocol.core.DefaultBlockParameterName;
+import org.web3j.protocol.core.methods.request.Transaction;
+import org.web3j.protocol.core.methods.response.EthEstimateGas;
 import org.web3j.protocol.core.methods.response.EthGetBalance;
 import org.web3j.protocol.core.methods.response.EthSendTransaction;
 import org.web3j.protocol.core.methods.response.TransactionReceipt;
 import org.web3j.tx.RawTransactionManager;
 import org.web3j.tx.Transfer;
 import org.web3j.tx.response.PollingTransactionReceiptProcessor;
-import org.web3j.utils.Convert;
 import org.web3j.utils.Numeric;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.HashMap;
 import java.util.List;
@@ -64,6 +71,9 @@ public class BlockchainService implements IBlockchainService {
     @Autowired
     MainAccountLock mainAccountLock;
 
+    @Autowired
+    ITokenService tokenService;
+
     @Override
     @Transactional
     public Wallet createWallet(Account account) throws Exception {
@@ -85,22 +95,43 @@ public class BlockchainService implements IBlockchainService {
         return walletRepo.save(result);
     }
 
+    /**
+     * Sends the starter tokens ({@code blockchain.faucet.token-amount}) from mainAccount to a new wallet. The wallet
+     * gets no ETH: mainAccount pays the network fee of this transfer, and of what the wallet does later.
+     */
     @Override
     @Transactional
-    public void transferEthFromFaucet(String toAddress, Integer etherAmount) {
+    public void transferTokenFromFaucet(String toAddress) {
+        ITokenService.TokenInfo token = tokenService.info();
+        BigInteger amount = blockchainProperties.faucet().tokenAmount()
+            .movePointRight(token.decimals()).toBigInteger();
+        String recipient = toAddress.toLowerCase();
+
         TransactionReceipt transactionReceipt;
         try {
             Credentials faucetCredentials = Credentials.create(blockchainProperties.mainAccount().privateKey());
             RawTransactionManager txManager = new RawTransactionManager(
                 web3j, faucetCredentials, blockchainProperties.network().chainId());
             BigInteger gasPrice = web3j.ethGasPrice().send().getGasPrice();
-            BigInteger weiAmount = Convert.toWei(BigDecimal.valueOf(etherAmount), Convert.Unit.ETHER).toBigIntegerExact();
+
+            String data = FunctionEncoder.encode(new Function("transfer",
+                List.of(new Address(recipient), new Uint256(amount)), List.of(new TypeReference<Bool>() {
+                })));
+
+            // Estimating also catches a transfer that would revert (mainAccount short of tokens) before any fee is paid.
+            EthEstimateGas estimate = web3j.ethEstimateGas(Transaction.createFunctionCallTransaction(
+                faucetCredentials.getAddress(), null, null, null, token.address(), data)).send();
+            if (estimate.hasError()) {
+                throw new IllegalStateException("The token transfer would fail: " + estimate.getError().getMessage()
+                    + " (does mainAccount hold " + token.symbol() + " and ETH for the fee?)");
+            }
+            BigInteger gasLimit = estimate.getAmountUsed().multiply(BigInteger.valueOf(12)).divide(BigInteger.TEN);
 
             // Only the nonce read + broadcast is serialized (see MainAccountLock), so concurrent faucet calls
             // get consecutive nonces and are mined in the same block instead of one block each.
             EthSendTransaction sent = mainAccountLock.withNonce(() -> {
                 try {
-                    return txManager.sendTransaction(gasPrice, Transfer.GAS_LIMIT, toAddress, "", weiAmount);
+                    return txManager.sendTransaction(gasPrice, gasLimit, token.address(), data, BigInteger.ZERO);
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
                 }
@@ -116,9 +147,16 @@ public class BlockchainService implements IBlockchainService {
             throw new BlockBetException(BlockBetError.BLOCKCHAIN_ERROR, "Error funding wallet from faucet");
         }
 
+        if (!transactionReceipt.isStatusOK()) {
+            log.error("Faucet tx {} to {} was mined but reverted", transactionReceipt.getTransactionHash(), toAddress);
+            throw new BlockBetException(BlockBetError.BLOCKCHAIN_ERROR, "Error funding wallet from faucet");
+        }
+
         try {
             BBTransactionReceipt funding = transactionReceiptConvert(transactionReceipt, TransactionType.FUNDING, Boolean.TRUE);
-            funding.setAmount(Convert.toWei(BigDecimal.valueOf(etherAmount), Convert.Unit.ETHER).toBigIntegerExact());
+            // The transaction goes to the token contract; the wallet that received the tokens is the real recipient.
+            funding.setToAddress(recipient);
+            funding.setAmount(amount);
             transactionReceiptRepo.save(funding);
         } catch (RuntimeException e) {
             // Funds are already on chain; keep the hash in the log so the record can be rebuilt manually.

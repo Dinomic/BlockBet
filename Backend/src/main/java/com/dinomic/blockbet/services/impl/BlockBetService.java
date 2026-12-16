@@ -19,6 +19,7 @@ import com.dinomic.blockbet.repositories.IBBTransactionReceiptRepo;
 import com.dinomic.blockbet.repositories.IWalletRepo;
 import com.dinomic.blockbet.services.IBlockBetService;
 import com.dinomic.blockbet.services.IBlockchainService;
+import com.dinomic.blockbet.services.ITokenService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,7 +32,6 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -44,6 +44,9 @@ public class BlockBetService implements IBlockBetService {
 
     @Autowired
     IBlockchainService blockchainService;
+
+    @Autowired
+    ITokenService tokenService;
 
     @Autowired
     IWalletRepo walletRepo;
@@ -122,7 +125,7 @@ public class BlockBetService implements IBlockBetService {
         response.setAddress(newWallet.getAddress());
         response.setPublicKey(newWallet.getPublicKey());
 
-        blockchainService.transferEthFromFaucet(newWallet.getAddress(), 10);
+        blockchainService.transferTokenFromFaucet(newWallet.getAddress());
 
         return response;
     }
@@ -134,15 +137,17 @@ public class BlockBetService implements IBlockBetService {
 
         List<Wallet> accountWallets = walletRepo.findAllByAccount(account);
 
-        Map<String, BigInteger> walletBalances = blockchainService.getWalletBalances(
-            accountWallets.stream().map(Wallet::getAddress).collect(Collectors.toList()));
+        // `balance` is the app's token. Wallets hold no ETH: mainAccount pays the network fees.
+        ITokenService.TokenInfo token = tokenService.info();
+        response.setTokenSymbol(token.symbol());
+        response.setTokenDecimals(BigInteger.valueOf(token.decimals()));
 
         for (Wallet wallet : accountWallets) {
             blockbet.openapi.model.Wallet responseWallet = new blockbet.openapi.model.Wallet();
 
             responseWallet.setAddress(wallet.getAddress());
             responseWallet.setPublicKey(wallet.getPublicKey());
-            responseWallet.setBalance(new BigDecimal(walletBalances.getOrDefault(wallet.getAddress(), BigInteger.ZERO)));
+            responseWallet.setBalance(new BigDecimal(tokenService.balanceOf(wallet.getAddress())));
 
             response.addWalletsItem(responseWallet);
         }
