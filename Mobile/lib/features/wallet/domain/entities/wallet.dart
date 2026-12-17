@@ -5,7 +5,13 @@ import 'package:equatable/equatable.dart';
 /// Only the public data is modelled on purpose: the API also returns the wallet's
 /// private key, which must never be held in (or rendered by) the app.
 class Wallet extends Equatable {
-  const Wallet({required this.address, required this.publicKey, required this.balanceWei});
+  const Wallet({
+    required this.address,
+    required this.publicKey,
+    required this.balanceWei,
+    this.gasWei,
+    this.fundingError,
+  });
 
   final String address;
   final String publicKey;
@@ -13,8 +19,22 @@ class Wallet extends Equatable {
   /// Balance in wei (1 token = 10^18 wei).
   final BigInt balanceWei;
 
+  /// ETH the wallet holds to pay the network fees of its own transactions, in wei. Null when unknown
+  /// (a wallet just created, before the list is reloaded).
+  final BigInt? gasWei;
+
+  /// Only on a wallet just created: why it did not receive all of its starter tokens / ETH.
+  /// The wallet exists either way.
+  final String? fundingError;
+
+  /// ETH for fees as a trimmed decimal string (ETH also has 18 decimals), e.g. `0.005`.
+  String? get gasEth => gasWei == null ? null : formatWei(gasWei!);
+
+  /// The wallet cannot pay any fee, so it cannot send tokens or place bets.
+  bool get hasNoGas => gasWei != null && gasWei! == BigInt.zero;
+
   /// Mirrors the backend rule (IBlockBetConstant.MAX_WALLETS_PER_ACCOUNT).
-  static const maxPerAccount = 10;
+  static const maxPerAccount = 5;
 
   static final _weiPerToken = BigInt.from(10).pow(18);
 
@@ -62,5 +82,5 @@ class Wallet extends Equatable {
   }
 
   @override
-  List<Object?> get props => [address, publicKey, balanceWei];
+  List<Object?> get props => [address, publicKey, balanceWei, gasWei, fundingError];
 }

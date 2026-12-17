@@ -14,6 +14,7 @@ class ReceiptModel {
         blockNumber: _parseBigInt(json['blockNumber']),
         gasUsed: _parseBigInt(json['gasUsed']),
         effectiveGasPrice: _parseBigInt(json['effectiveGasPrice']),
+        amount: _parseBigInt(json['amount']),
       );
 
   /// Parses `ReceiptsGetResponse`.
@@ -31,6 +32,7 @@ class ReceiptModel {
 
   static ReceiptType _parseType(Object? v) => switch (v) {
         'FUNDING' => ReceiptType.funding,
+        'GAS_FUNDING' => ReceiptType.gasFunding,
         'TOKEN_TRANSFER' => ReceiptType.tokenTransfer,
         'BET_STAKE' => ReceiptType.betStake,
         'BET_PAYOUT' => ReceiptType.betPayout,

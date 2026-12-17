@@ -15,7 +15,7 @@ class AppShell extends StatelessWidget {
       bottomNavigationBar: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const SandboxBanner(),
+          const ModeBanner(),
           NavigationBar(
             selectedIndex: navigationShell.currentIndex,
             onDestinationSelected: (i) =>

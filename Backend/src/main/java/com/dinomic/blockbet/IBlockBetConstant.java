@@ -5,5 +5,5 @@ public interface IBlockBetConstant {
 
     String INTERNAL_ACCOUNT = "BB_Internal_Account";
 
-    int MAX_WALLETS_PER_ACCOUNT = 10;
+    int MAX_WALLETS_PER_ACCOUNT = 5;
 }

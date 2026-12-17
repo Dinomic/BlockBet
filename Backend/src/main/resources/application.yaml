@@ -51,9 +51,11 @@ blockchain:
     address: ${MAIN_ACCOUNT_ADDRESS}
     privateKey: ${MAIN_ACCOUNT_PRIVATE_KEY}
   token:
-    address: ${TOKEN_ADDRESS}   # ERC-20 contract (with EIP-2612 permit) used for bets and transfers
+    address: ${TOKEN_ADDRESS}   # ERC-20 contract used for bets and transfers
   faucet:
-    token-amount: 100          # whole tokens a new wallet receives; no ETH, mainAccount pays the gas
+    token-amount: 100          # whole tokens every new wallet receives
+    eth-amount: 0.005          # ETH for gas, only for the first wallets of an account (each wallet pays its own fees)
+    eth-wallets-per-account: 2
 management:
   endpoints:
     web:

@@ -3,31 +3,34 @@ import 'package:flutter/material.dart';
 import '../di/injection.dart';
 import '../sandbox/app_mode.dart';
 
-/// Rebuilds [builder] with `true` while the app runs in sandbox mode.
-class SandboxModeBuilder extends StatelessWidget {
-  const SandboxModeBuilder({super.key, required this.builder});
+/// Rebuilds [builder] with the current [AppMode] (live when the controller is not registered, e.g. in tests).
+class AppModeBuilder extends StatelessWidget {
+  const AppModeBuilder({super.key, required this.builder});
 
-  final Widget Function(BuildContext context, bool isSandbox) builder;
+  final Widget Function(BuildContext context, AppMode mode, String localUrl) builder;
 
   @override
   Widget build(BuildContext context) {
-    if (!sl.isRegistered<AppModeController>()) return builder(context, false);
-    return ValueListenableBuilder<AppMode>(
-      valueListenable: sl<AppModeController>(),
-      builder: (context, mode, _) => builder(context, mode == AppMode.sandbox),
+    if (!sl.isRegistered<AppModeController>()) {
+      return builder(context, AppMode.live, AppModeController.defaultLocalUrl);
+    }
+    final controller = sl<AppModeController>();
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) => builder(context, controller.value, controller.localUrl),
     );
   }
 }
 
-/// A small "Sandbox" tag, shown only in sandbox mode.
-class SandboxChip extends StatelessWidget {
-  const SandboxChip({super.key});
+/// A small tag on the login screen, shown only when the app is not on the live server.
+class ModeChip extends StatelessWidget {
+  const ModeChip({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return SandboxModeBuilder(
-      builder: (context, isSandbox) {
-        if (!isSandbox) return const SizedBox.shrink();
+    return AppModeBuilder(
+      builder: (context, mode, _) {
+        if (mode == AppMode.live) return const SizedBox.shrink();
         final scheme = Theme.of(context).colorScheme;
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -38,10 +41,10 @@ class SandboxChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.science_outlined, size: 14, color: scheme.onTertiaryContainer),
+              Icon(_icon(mode), size: 14, color: scheme.onTertiaryContainer),
               const SizedBox(width: 6),
               Text(
-                'Sandbox mode',
+                mode == AppMode.sandbox ? 'Sandbox mode' : 'Local server',
                 style: Theme.of(context)
                     .textTheme
                     .labelMedium
@@ -55,16 +58,20 @@ class SandboxChip extends StatelessWidget {
   }
 }
 
-/// A thin strip above the bottom navigation while in sandbox mode, so nobody mistakes mock data for real data.
-class SandboxBanner extends StatelessWidget {
-  const SandboxBanner({super.key});
+/// A thin strip above the bottom navigation when not on the live server, so nobody mistakes mock or
+/// local data for real data.
+class ModeBanner extends StatelessWidget {
+  const ModeBanner({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return SandboxModeBuilder(
-      builder: (context, isSandbox) {
-        if (!isSandbox) return const SizedBox.shrink();
+    return AppModeBuilder(
+      builder: (context, mode, localUrl) {
+        if (mode == AppMode.live) return const SizedBox.shrink();
         final scheme = Theme.of(context).colorScheme;
+        final text = mode == AppMode.sandbox
+            ? 'Sandbox mode · mock data kept on this phone'
+            : 'Local server · $localUrl';
         return Material(
           color: scheme.tertiaryContainer,
           child: Padding(
@@ -72,11 +79,11 @@ class SandboxBanner extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.science_outlined, size: 14, color: scheme.onTertiaryContainer),
+                Icon(_icon(mode), size: 14, color: scheme.onTertiaryContainer),
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(
-                    'Sandbox mode · mock data kept on this phone',
+                    text,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context)
                         .textTheme
@@ -92,3 +99,6 @@ class SandboxBanner extends StatelessWidget {
     );
   }
 }
+
+IconData _icon(AppMode mode) =>
+    mode == AppMode.sandbox ? Icons.science_outlined : Icons.computer_outlined;

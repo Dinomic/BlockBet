@@ -46,6 +46,24 @@ void main() {
       expect(page.receipts[1].status, ReceiptStatus.pending);
       expect(page.receipts[1].blockNumber, isNull);
     });
+
+    test('tells starter ETH (GAS_FUNDING) apart from starter tokens (FUNDING)', () {
+      final page = ReceiptModel.pageFromJson({
+        'offset': 0,
+        'total': 2,
+        'result': [
+          {'hash': '0x1', 'toAddress': '0xabc', 'transactionType': 'FUNDING', 'amount': '100000000000000000000'},
+          {'hash': '0x2', 'toAddress': '0xabc', 'transactionType': 'GAS_FUNDING', 'amount': 5000000000000000},
+        ],
+      });
+      final [tokens, gas] = page.receipts;
+      expect(tokens.type, ReceiptType.funding);
+      expect(tokens.isEthAmount, isFalse);
+      expect(tokens.amount, BigInt.parse('100000000000000000000'));
+      expect(gas.type, ReceiptType.gasFunding);
+      expect(gas.isEthAmount, isTrue);
+      expect(gas.amount, BigInt.from(5000000000000000));
+    });
   });
 
   group('ReceiptsBloc', () {

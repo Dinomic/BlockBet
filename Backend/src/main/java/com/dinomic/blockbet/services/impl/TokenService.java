@@ -17,7 +17,6 @@ import org.web3j.abi.datatypes.Address;
 import org.web3j.abi.datatypes.Function;
 import org.web3j.abi.datatypes.Type;
 import org.web3j.abi.datatypes.Utf8String;
-import org.web3j.abi.datatypes.generated.Bytes32;
 import org.web3j.abi.datatypes.generated.Uint256;
 import org.web3j.abi.datatypes.generated.Uint8;
 import org.web3j.crypto.Credentials;
@@ -103,8 +102,6 @@ public class TokenService implements ITokenService, ApplicationRunner {
             throw new BlockBetException(BlockBetError.BLOCKCHAIN_ERROR, "Could not reach the blockchain node");
         }
 
-        requirePermit(address);
-
         String symbol = (String) call(address, new Function("symbol", List.of(),
             List.of(new TypeReference<Utf8String>() {
             }))).get(0).getValue();
@@ -113,24 +110,6 @@ public class TokenService implements ITokenService, ApplicationRunner {
             }))).get(0).getValue();
 
         return new TokenInfo(address, symbol, decimals.intValueExact());
-    }
-
-    /**
-     * Wallets hold no ETH and mainAccount pays their fees, which only works with a token that accepts signed
-     * approvals (EIP-2612). A plain ERC-20 answers neither call below, so a wrong address fails here at startup
-     * instead of at the first bet.
-     */
-    private void requirePermit(String address) {
-        try {
-            call(address, new Function("nonces", List.of(new Address("0x0000000000000000000000000000000000000000")),
-                List.of(new TypeReference<Uint256>() {
-                })));
-            call(address, new Function("DOMAIN_SEPARATOR", List.of(), List.of(new TypeReference<Bytes32>() {
-            })));
-        } catch (BlockBetException e) {
-            throw new BlockBetException(BlockBetError.BLOCKCHAIN_ERROR,
-                "The token at " + address + " does not support permit (EIP-2612): deploy a token that extends ERC20Permit");
-        }
     }
 
     @Override

@@ -1,7 +1,11 @@
 import 'package:equatable/equatable.dart';
 
 enum ReceiptType {
+  /// The starter tokens sent to a new wallet.
   funding,
+
+  /// The starter ETH sent to a new wallet to pay network fees; its amount is in wei.
+  gasFunding,
   tokenTransfer,
 
   /// A bettor's stake going from their wallet to the bet's contract.
@@ -30,6 +34,7 @@ class Receipt extends Equatable {
     this.blockNumber,
     this.gasUsed,
     this.effectiveGasPrice,
+    this.amount,
   });
 
   final String hash;
@@ -45,6 +50,12 @@ class Receipt extends Equatable {
   final BigInt? gasUsed;
   final BigInt? effectiveGasPrice;
 
+  /// Amount moved, in the token's smallest unit; in wei (ETH) for [ReceiptType.gasFunding].
+  final BigInt? amount;
+
+  /// True when [amount] is ETH rather than the token.
+  bool get isEthAmount => type == ReceiptType.gasFunding;
+
   ReceiptStatus get status => switch (success) {
         null => ReceiptStatus.pending,
         true => ReceiptStatus.confirmed,
@@ -57,7 +68,7 @@ class Receipt extends Equatable {
 
   @override
   List<Object?> get props =>
-      [hash, fromAddress, toAddress, type, success, blockHash, blockNumber, gasUsed, effectiveGasPrice];
+      [hash, fromAddress, toAddress, type, success, blockHash, blockNumber, gasUsed, effectiveGasPrice, amount];
 }
 
 /// One page of the receipt list, newest first.

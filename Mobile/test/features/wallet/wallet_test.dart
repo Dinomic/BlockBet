@@ -105,24 +105,24 @@ void main() {
       'create failure (server limit) -> exposes server message, no reload',
       build: () {
         when(() => createWallet(any())).thenAnswer(
-          (_) async => const Err(ServerFailure('You can have at most 10 wallets per account', statusCode: 409)),
+          (_) async => const Err(ServerFailure('You can have at most 5 wallets per account', statusCode: 409)),
         );
         return make();
       },
       act: (b) => b.add(const WalletCreated()),
       expect: () => [
         const WalletsState(isCreating: true),
-        const WalletsState(createError: 'You can have at most 10 wallets per account'),
+        const WalletsState(createError: 'You can have at most 5 wallets per account'),
       ],
       verify: (_) => verifyNever(() => getWallets(any())),
     );
 
     blocTest<WalletsBloc, WalletsState>(
-      'create is blocked client-side at the 10 wallet limit',
+      'create is blocked client-side at the wallet limit',
       build: make,
       seed: () => WalletsState(
         status: WalletsStatus.loaded,
-        wallets: List.generate(10, (i) => Wallet(address: '0x$i', publicKey: 'p', balanceWei: BigInt.zero)),
+        wallets: List.generate(Wallet.maxPerAccount, (i) => Wallet(address: '0x$i', publicKey: 'p', balanceWei: BigInt.zero)),
       ),
       act: (b) => b.add(const WalletCreated()),
       expect: () => [isA<WalletsState>().having((s) => s.createError, 'createError', isNotNull)],

@@ -2,6 +2,7 @@ package com.dinomic.blockbet.services.impl;
 
 import blockbet.openapi.model.*;
 import com.dinomic.blockbet.IBlockBetConstant;
+import com.dinomic.blockbet.config.BlockchainProperties;
 import com.dinomic.blockbet.daos.Account;
 import com.dinomic.blockbet.daos.BBTransactionReceipt;
 import com.dinomic.blockbet.daos.Bet;
@@ -23,6 +24,8 @@ import com.dinomic.blockbet.services.ITokenService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -47,6 +50,12 @@ public class BlockBetService implements IBlockBetService {
 
     @Autowired
     ITokenService tokenService;
+
+    @Autowired
+    BlockchainProperties blockchainProperties;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
 
     @Autowired
     IWalletRepo walletRepo;
@@ -94,40 +103,61 @@ public class BlockBetService implements IBlockBetService {
         return GeneralMapper.INSTANCE.accountToInfosGetResponse(updated);
     }
 
+    private record NewWallet(Wallet wallet, long walletsBefore) {
+    }
+
     /**
-     * Wallet creation and its faucet funding form one unit of work: if funding fails the
-     * wallet row is rolled back, so no unfunded wallet is left behind.
+     * The wallet is saved and committed <b>before</b> any funding is sent, so a funding failure never rolls it back
+     * (that lost the key along with tokens that had already arrived). Funding runs outside a transaction; the
+     * response says whether it completed.
      */
     @Override
-    @Transactional
     public WalletPostResponse handleWalletPostRequest(Account account){
+        NewWallet created = new TransactionTemplate(transactionManager).execute(status -> {
+            // Lock the account row first so concurrent requests cannot both pass the limit check.
+            Account lockedAccount = accountRepo.findByIdForUpdate(account.getAccountId()).orElseThrow(() ->
+                new BlockBetException(BlockBetError.UNAUTHORIZED, "Account not found"));
+
+            long existingWallets = walletRepo.countByAccount(lockedAccount);
+            if (existingWallets >= IBlockBetConstant.MAX_WALLETS_PER_ACCOUNT) {
+                throw new BlockBetException(BlockBetError.WALLET_LIMIT_REACHED,
+                    "You can have at most " + IBlockBetConstant.MAX_WALLETS_PER_ACCOUNT + " wallets per account");
+            }
+
+            try {
+                return new NewWallet(blockchainService.createWallet(lockedAccount), existingWallets);
+            } catch (BlockBetException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        Wallet newWallet = created.wallet();
         WalletPostResponse response = new WalletPostResponse();
-
-        // Lock the account row first so concurrent requests cannot both pass the limit check.
-        Account lockedAccount = accountRepo.findByIdForUpdate(account.getAccountId()).orElseThrow(() ->
-            new BlockBetException(BlockBetError.UNAUTHORIZED, "Account not found"));
-
-        if (walletRepo.countByAccount(lockedAccount) >= IBlockBetConstant.MAX_WALLETS_PER_ACCOUNT) {
-            throw new BlockBetException(BlockBetError.WALLET_LIMIT_REACHED,
-                "You can have at most " + IBlockBetConstant.MAX_WALLETS_PER_ACCOUNT + " wallets per account");
-        }
-
-        Wallet newWallet;
-
-        try {
-            newWallet = blockchainService.createWallet(lockedAccount);
-        } catch (BlockBetException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
-
         response.setAddress(newWallet.getAddress());
         response.setPublicKey(newWallet.getPublicKey());
 
-        blockchainService.transferTokenFromFaucet(newWallet.getAddress());
+        // Only the first wallets of an account get ETH for gas, so creating wallets is not a way to collect ETH.
+        boolean withGas = created.walletsBefore() < blockchainProperties.faucet().ethWalletsPerAccount();
+        IBlockchainService.FundingResult funding = blockchainService.fundNewWallet(newWallet.getAddress(), withGas);
 
+        response.setFunded(funding.complete());
+        response.setGasFunded(funding.gas());
+        if (!funding.complete()) {
+            response.setFundingError(fundingMessage(funding));
+        }
         return response;
+    }
+
+    private static String fundingMessage(IBlockchainService.FundingResult funding) {
+        if (!funding.tokens() && funding.gasRequested() && !funding.gas()) {
+            return "The wallet was created, but its starter tokens and ETH for fees could not be sent";
+        }
+        if (!funding.tokens()) {
+            return "The wallet was created, but its starter tokens could not be sent";
+        }
+        return "The wallet was created, but its ETH for network fees could not be sent";
     }
 
     @Override
@@ -137,7 +167,7 @@ public class BlockBetService implements IBlockBetService {
 
         List<Wallet> accountWallets = walletRepo.findAllByAccount(account);
 
-        // `balance` is the app's token. Wallets hold no ETH: mainAccount pays the network fees.
+        // `balance` is the app's token; `gasBalance` is the ETH (wei) the wallet has left to pay its network fees.
         ITokenService.TokenInfo token = tokenService.info();
         response.setTokenSymbol(token.symbol());
         response.setTokenDecimals(BigInteger.valueOf(token.decimals()));
@@ -148,6 +178,7 @@ public class BlockBetService implements IBlockBetService {
             responseWallet.setAddress(wallet.getAddress());
             responseWallet.setPublicKey(wallet.getPublicKey());
             responseWallet.setBalance(new BigDecimal(tokenService.balanceOf(wallet.getAddress())));
+            responseWallet.setGasBalance(new BigDecimal(blockchainService.getWalletBalance(wallet.getAddress())));
 
             response.addWalletsItem(responseWallet);
         }
@@ -208,7 +239,7 @@ public class BlockBetService implements IBlockBetService {
             receiptRecorder.markFailed(original.getHash());
         }
 
-        response.setTxHash(blockchainService.transferEth(fromWallet, toAddress, amount, idempotencyKey));
+        response.setTxHash(blockchainService.transferToken(fromWallet, toAddress, amount, idempotencyKey));
         return response;
     }
 

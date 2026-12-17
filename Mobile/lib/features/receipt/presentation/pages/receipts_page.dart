@@ -9,7 +9,16 @@ import '../../../wallet/presentation/bloc/wallets_bloc.dart';
 import '../../domain/entities/receipt.dart';
 import '../bloc/receipts_bloc.dart';
 
-enum _Direction { received, sent, funding, betStake, betPayout }
+enum _Direction { received, sent, funding, gasFunding, betStake, betPayout }
+
+/// "100 tokens" or "0.005 ETH" (starter ETH for fees), or null when the server sent no amount.
+String? _amountText(Receipt r) {
+  final amount = r.amount;
+  if (amount == null) return null;
+  return r.isEthAmount
+      ? '${Wallet.formatWei(amount, maxDecimals: 6)} ETH'
+      : '${Wallet.formatWei(amount)} tokens';
+}
 
 /// Funding comes from the faucet and bet money from / to a bet contract; otherwise the side that is one of
 /// the account's wallets decides.
@@ -17,6 +26,8 @@ _Direction _directionOf(Receipt r, Set<String> myAddresses) {
   switch (r.type) {
     case ReceiptType.funding:
       return _Direction.funding;
+    case ReceiptType.gasFunding:
+      return _Direction.gasFunding;
     case ReceiptType.betStake:
       return _Direction.betStake;
     case ReceiptType.betPayout:
@@ -134,7 +145,8 @@ class _ReceiptTile extends StatelessWidget {
   final _Direction direction;
 
   String get _title => switch (direction) {
-        _Direction.funding => 'Wallet funded',
+        _Direction.funding => 'Starter tokens',
+        _Direction.gasFunding => 'Starter ETH for fees',
         _Direction.sent => 'Sent',
         _Direction.received => 'Received',
         _Direction.betStake => 'Bet placed',
@@ -143,7 +155,8 @@ class _ReceiptTile extends StatelessWidget {
       };
 
   IconData get _icon => switch (direction) {
-        _Direction.funding => Icons.water_drop_outlined,
+        _Direction.funding => Icons.toll_outlined,
+        _Direction.gasFunding => Icons.local_gas_station_outlined,
         _Direction.sent => Icons.north_east_rounded,
         _Direction.received => Icons.south_west_rounded,
         _Direction.betStake => Icons.casino_outlined,
@@ -152,7 +165,9 @@ class _ReceiptTile extends StatelessWidget {
 
   /// The other side of the transfer.
   String get _counterparty => switch (direction) {
-        _Direction.funding => 'Faucet → ${Wallet.shortenAddress(receipt.toAddress)}',
+        _Direction.funding ||
+        _Direction.gasFunding =>
+          'Faucet → ${Wallet.shortenAddress(receipt.toAddress)}',
         _Direction.sent => 'To ${Wallet.shortenAddress(receipt.toAddress)}',
         _Direction.received => 'From ${Wallet.shortenAddress(receipt.fromAddress)}',
         _Direction.betStake => 'To bet ${Wallet.shortenAddress(receipt.toAddress)}',
@@ -163,6 +178,7 @@ class _ReceiptTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final amount = _amountText(receipt);
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -199,6 +215,11 @@ class _ReceiptTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                     ),
+                    if (amount != null) ...[
+                      const SizedBox(height: 2),
+                      Text(amount,
+                          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                    ],
                   ],
                 ),
               ),
@@ -245,12 +266,14 @@ class _ReceiptDetails extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final fee = receipt.feeWei;
+    final amount = _amountText(receipt);
     final rows = <(String, String)>[
+      if (amount != null) ('Amount', amount),
       ('Transaction hash', receipt.hash),
       ('From', receipt.fromAddress),
       ('To', receipt.toAddress),
       if (receipt.blockNumber != null) ('Block', receipt.blockNumber.toString()),
-      if (fee != null) ('Network fee', '${Wallet.formatWei(fee, maxDecimals: 9)} tokens'),
+      if (fee != null) ('Network fee', '${Wallet.formatWei(fee, maxDecimals: 9)} ETH'),
     ];
     return SafeArea(
       child: SingleChildScrollView(

@@ -244,7 +244,7 @@ class SandboxHttpAdapter implements HttpClientAdapter {
 
   // ---------------------------------------------------------------- wallets
 
-  static const _maxWallets = 10;
+  static const _maxWallets = 5;
 
   List<Map<String, dynamic>> _wallets(Map<String, dynamic> account) =>
       (account['wallets'] as List).cast<Map<String, dynamic>>();
@@ -252,7 +252,12 @@ class SandboxHttpAdapter implements HttpClientAdapter {
   Object? _listWallets(Map<String, dynamic> account) => {
         'wallets': [
           for (final w in _wallets(account))
-            {'address': w['address'], 'publicKey': w['publicKey'], 'balance': w['balance']},
+            {
+              'address': w['address'],
+              'publicKey': w['publicKey'],
+              'balance': w['balance'],
+              'gasBalance': w['gasBalance'] ?? '0',
+            },
         ],
       };
 
@@ -261,10 +266,13 @@ class SandboxHttpAdapter implements HttpClientAdapter {
     if (wallets.length >= _maxWallets) {
       throw const _ApiError(409, 'You can have at most $_maxWallets wallets');
     }
+    // Like the backend: only an account's first 2 wallets get 0.005 ETH for fees.
+    final withGas = wallets.length < 2;
     final wallet = {
       'address': SandboxStore.randomAddress(),
       'publicKey': '0x${SandboxStore.randomHex(64)}',
       'balance': SandboxStore.walletFunding.toString(),
+      'gasBalance': withGas ? '5000000000000000' : '0',
     };
     wallets.add(wallet);
     _addReceipt(
@@ -274,8 +282,22 @@ class SandboxHttpAdapter implements HttpClientAdapter {
       type: 'FUNDING',
       amount: SandboxStore.walletFunding,
     );
+    if (withGas) {
+      _addReceipt(
+        hash: SandboxStore.randomHash(),
+        from: SandboxStore.faucetAddress,
+        to: wallet['address']!,
+        type: 'GAS_FUNDING',
+        amount: BigInt.parse(wallet['gasBalance']!),
+      );
+    }
     _dirty = true;
-    return {'address': wallet['address'], 'publicKey': wallet['publicKey']};
+    return {
+      'address': wallet['address'],
+      'publicKey': wallet['publicKey'],
+      'funded': true,
+      'gasFunded': withGas,
+    };
   }
 
   Map<String, dynamic>? _walletByAddress(String address) {

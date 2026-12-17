@@ -54,4 +54,9 @@ public interface IBBTransactionReceiptRepo extends JpaRepository<BBTransactionRe
     @Query("select r from BBTransactionReceipt r where r.transactionType = :type and r.isSuccess is null " +
         "order by r.transactionReceiptId")
     List<BBTransactionReceipt> findUnconfirmed(@Param("type") TransactionType type, Pageable pageable);
+
+    /** How many transfers from this wallet are broadcast but not mined yet. */
+    @Query("select count(r) from BBTransactionReceipt r where r.transactionType = :type " +
+        "and r.fromAddress = :from and r.isSuccess is null")
+    long countUnconfirmedFrom(@Param("type") TransactionType type, @Param("from") String fromAddress);
 }

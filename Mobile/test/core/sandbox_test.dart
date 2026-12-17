@@ -118,6 +118,9 @@ void main() {
     final receipts = await ReceiptRemoteDataSourceImpl(client).getReceipts(offset: 0, limit: 20);
     expect(receipts.receipts.first.type, ReceiptType.tokenTransfer);
     expect(receipts.receipts.where((r) => r.type == ReceiptType.funding), hasLength(2));
+    final gas = receipts.receipts.where((r) => r.type == ReceiptType.gasFunding).toList();
+    expect(gas, hasLength(2));
+    expect(gas.every((r) => r.isEthAmount && r.amount == BigInt.from(5000000000000000)), isTrue);
   });
 
   test('a bookie creates a bet, a bettor places one, the bookie resolves it and the winner is paid', () async {
@@ -202,5 +205,28 @@ void main() {
     final second = AppModeController(const FlutterSecureStorage());
     await second.load();
     expect(second.isSandbox, isTrue);
+  });
+
+  test('the local server address is validated, trimmed and remembered', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final controller = AppModeController(const FlutterSecureStorage());
+    expect(controller.localUrl, AppModeController.defaultLocalUrl);
+    expect(AppModeController.isValidLocalUrl('192.168.1.10:8080'), isFalse);
+    expect(AppModeController.isValidLocalUrl('ftp://192.168.1.10'), isFalse);
+    expect(AppModeController.isValidLocalUrl('http://192.168.1.10:8080'), isTrue);
+
+    var notified = 0;
+    controller.addListener(() => notified++);
+    await controller.switchTo(AppMode.local, localUrl: ' http://192.168.1.10:8080/ ');
+    await controller.switchTo(AppMode.local, localUrl: 'http://192.168.1.11:8080'); // same mode, new address
+    expect(notified, 2);
+
+    final restarted = AppModeController(const FlutterSecureStorage());
+    await restarted.load();
+    expect(restarted.value, AppMode.local);
+    expect(restarted.localUrl, 'http://192.168.1.11:8080');
+
+    await controller.switchTo(AppMode.live, localUrl: 'not a url'); // invalid: the old address stays
+    expect(controller.localUrl, 'http://192.168.1.11:8080');
   });
 }

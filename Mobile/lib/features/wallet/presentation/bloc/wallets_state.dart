@@ -11,6 +11,7 @@ class WalletsState extends Equatable {
     this.isCreating = false,
     this.createError,
     this.createCount = 0,
+    this.createNotice,
   });
 
   final WalletsStatus status;
@@ -25,6 +26,9 @@ class WalletsState extends Equatable {
 
   /// Incremented after every successful create, so the UI can react once per wallet.
   final int createCount;
+
+  /// Set with a successful create when the wallet was kept but not fully funded (server's message).
+  final String? createNotice;
 
   bool get limitReached => wallets.length >= Wallet.maxPerAccount;
 
@@ -41,6 +45,8 @@ class WalletsState extends Equatable {
     String? createError,
     bool clearCreateError = false,
     int? createCount,
+    String? createNotice,
+    bool clearCreateNotice = false,
   }) {
     return WalletsState(
       status: status ?? this.status,
@@ -50,10 +56,11 @@ class WalletsState extends Equatable {
       isCreating: isCreating ?? this.isCreating,
       createError: clearCreateError ? null : (createError ?? this.createError),
       createCount: createCount ?? this.createCount,
+      createNotice: clearCreateNotice ? null : (createNotice ?? this.createNotice),
     );
   }
 
   @override
   List<Object?> get props =>
-      [status, wallets, isRefreshing, errorMessage, isCreating, createError, createCount];
+      [status, wallets, isRefreshing, errorMessage, isCreating, createError, createCount, createNotice];
 }

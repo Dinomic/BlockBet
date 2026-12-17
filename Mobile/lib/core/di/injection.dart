@@ -37,6 +37,7 @@ import '../../features/wallet/domain/usecases/get_wallets.dart';
 import '../../features/wallet/domain/usecases/transfer_tokens.dart';
 import '../../features/wallet/presentation/bloc/transfer_bloc.dart';
 import '../../features/wallet/presentation/bloc/wallets_bloc.dart';
+import '../config/app_config.dart';
 import '../network/api_client.dart';
 import '../sandbox/app_mode.dart';
 import '../sandbox/sandbox_http_adapter.dart';
@@ -66,8 +67,11 @@ Future<void> configureDependencies() async {
       // Refresh token rejected by the server: drop the session and go back to login.
       onSessionExpired: () async => sl<AuthBloc>().add(const LogoutRequested()),
     );
-    // Every request goes to the mock server while the app is in sandbox mode, to the network otherwise.
-    void applyMode() => client.useSandbox(appMode.isSandbox ? sl<SandboxHttpAdapter>() : null);
+    // Sandbox: every request goes to the mock server. Live / local: to the network, at their own address.
+    void applyMode() {
+      client.useSandbox(appMode.isSandbox ? sl<SandboxHttpAdapter>() : null);
+      client.setBaseUrl(appMode.value == AppMode.local ? appMode.localUrl : AppConfig.apiBaseUrl);
+    }
     applyMode();
     appMode.addListener(applyMode);
     return client;

@@ -1,7 +1,10 @@
 package com.dinomic.blockbet.enums;
 
 public enum TransactionType {
+    /** Starter tokens mainAccount sent to a new wallet. */
     FUNDING,
+    /** Starter ETH (for gas) mainAccount sent to a new wallet; its AMOUNT is in wei, not in the token. */
+    GAS_FUNDING,
     TOKEN_TRANSFER,
     /** The part of a bet's pool paid to the internal account when the bet was resolved. */
     BET_INTERNAL_PAYOUT,

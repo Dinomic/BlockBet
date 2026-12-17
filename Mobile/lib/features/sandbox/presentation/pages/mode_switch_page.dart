@@ -19,16 +19,27 @@ class ModeSwitchPage extends StatefulWidget {
 class _ModeSwitchPageState extends State<ModeSwitchPage> {
   final _controller = sl<AppModeController>();
   late AppMode _selected = _controller.value;
+  late final _url = TextEditingController(text: _controller.localUrl);
+  final _formKey = GlobalKey<FormState>();
   bool _busy = false;
 
+  @override
+  void dispose() {
+    _url.dispose();
+    super.dispose();
+  }
+
   Future<void> _apply() async {
+    if (_selected == AppMode.local && !_formKey.currentState!.validate()) return;
     setState(() => _busy = true);
     final messenger = ScaffoldMessenger.of(context);
     final router = GoRouter.of(context);
     final authBloc = context.read<AuthBloc>();
 
-    final changed = _selected != _controller.value;
-    await _controller.switchTo(_selected);
+    final changed = _selected != _controller.value ||
+        (_selected == AppMode.local &&
+            AppModeController.normalizeUrl(_url.text) != _controller.localUrl);
+    await _controller.switchTo(_selected, localUrl: _selected == AppMode.local ? _url.text : null);
     authBloc.add(const AuthErrorDismissed());
     router.pop();
     messenger.showSnackBar(SnackBar(
@@ -81,7 +92,8 @@ class _ModeSwitchPageState extends State<ModeSwitchPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Choose where the app gets its data. You can only change this while logged out.',
+                    'Choose where the app gets its data. You can only change this while logged out. '
+                    'Each mode has its own accounts: log in again after switching.',
                     style: theme.textTheme.bodyMedium
                         ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                   ),
@@ -93,6 +105,36 @@ class _ModeSwitchPageState extends State<ModeSwitchPage> {
                     selected: _selected == AppMode.live,
                     onTap: _busy ? null : () => setState(() => _selected = AppMode.live),
                   ),
+                  const SizedBox(height: 12),
+                  _ModeOption(
+                    icon: Icons.computer_outlined,
+                    title: 'Local server',
+                    description: 'The backend running on your computer (development).',
+                    selected: _selected == AppMode.local,
+                    onTap: _busy ? null : () => setState(() => _selected = AppMode.local),
+                  ),
+                  if (_selected == AppMode.local) ...[
+                    const SizedBox(height: 12),
+                    Form(
+                      key: _formKey,
+                      child: TextFormField(
+                        controller: _url,
+                        enabled: !_busy,
+                        keyboardType: TextInputType.url,
+                        autocorrect: false,
+                        decoration: const InputDecoration(
+                          labelText: 'Local server address',
+                          helperMaxLines: 4,
+                          helperText: 'Android emulator: http://10.0.2.2:8080\n'
+                              'Real phone: http://<your computer\'s Wi-Fi IP>:8080 '
+                              '(same Wi-Fi, port 8080 open in the firewall)',
+                        ),
+                        validator: (value) => AppModeController.isValidLocalUrl(value ?? '')
+                            ? null
+                            : 'Enter an http(s) address, e.g. http://192.168.1.10:8080',
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   _ModeOption(
                     icon: Icons.science_outlined,

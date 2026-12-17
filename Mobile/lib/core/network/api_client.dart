@@ -68,6 +68,9 @@ class ApiClient {
 
   /// Answers every request with [sandbox] (a mock server inside the app) instead of the network;
   /// `null` goes back to the real backend.
+  /// Points the client at another backend (the live one or the one on the developer's computer).
+  void setBaseUrl(String baseUrl) => dio.options.baseUrl = baseUrl;
+
   void useSandbox(HttpClientAdapter? sandbox) {
     dio.httpClientAdapter = sandbox ?? _liveAdapter;
   }

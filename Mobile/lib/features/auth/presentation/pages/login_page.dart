@@ -69,7 +69,7 @@ class _LoginPageState extends State<LoginPage> {
                                 child: const BrandLogo(),
                               ),
                               const Spacer(),
-                              const SandboxChip(),
+                              const ModeChip(),
                             ],
                           ),
                           const SizedBox(height: 28),

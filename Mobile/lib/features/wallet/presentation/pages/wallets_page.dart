@@ -37,7 +37,7 @@ class WalletsPage extends StatelessWidget {
         child: BlocConsumer<WalletsBloc, WalletsState>(
           listenWhen: (p, c) => p.createCount != c.createCount || p.createError != c.createError,
           listener: (context, state) {
-            final text = state.createError ?? 'Wallet created.';
+            final text = state.createError ?? state.createNotice ?? 'Wallet created.';
             ScaffoldMessenger.of(context)
               ..hideCurrentSnackBar()
               ..showSnackBar(SnackBar(content: Text(text)));
@@ -215,6 +215,7 @@ class WalletTile extends StatelessWidget {
                     style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700)),
                 Text('tokens',
                     style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+                if (wallet.gasEth != null) _GasBalance(wallet: wallet),
               ],
             ),
             IconButton(
@@ -225,6 +226,42 @@ class WalletTile extends StatelessWidget {
             ),
           ],
         ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The ETH a wallet holds to pay its own network fees. With none left it cannot send tokens or bet.
+class _GasBalance extends StatelessWidget {
+  const _GasBalance({required this.wallet});
+  final Wallet wallet;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final empty = wallet.hasNoGas;
+    final color = empty ? scheme.error : scheme.onSurfaceVariant;
+    return Tooltip(
+      message: empty
+          ? 'This wallet has no ETH to pay network fees, so it cannot send tokens or place bets.'
+          : 'ETH this wallet uses to pay network fees.',
+      child: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.local_gas_station_outlined, size: 14, color: color),
+            const SizedBox(width: 3),
+            Text(
+              empty ? 'No ETH for fees' : '${wallet.gasEth} ETH',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: color,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
         ),
       ),
     );

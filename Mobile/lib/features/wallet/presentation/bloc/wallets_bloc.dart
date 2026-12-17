@@ -53,10 +53,12 @@ class WalletsBloc extends Bloc<WalletsEvent, WalletsState> {
       ));
       return;
     }
-    emit(state.copyWith(isCreating: true, clearCreateError: true));
+    emit(state.copyWith(isCreating: true, clearCreateError: true, clearCreateNotice: true));
     final countBefore = state.wallets.length;
     final result = await _createWallet(const NoParams());
     final failure = result.when<Failure?>(success: (_) => null, failure: (f) => f);
+    // The server keeps a wallet whose funding failed and says so: still a create, with a notice.
+    final notice = result.when<String?>(success: (w) => w.fundingError, failure: (_) => null);
 
     // A network-level failure is ambiguous for this call: the server may have created
     // (and funded) the wallet but answered too slowly. Check the list before reporting failure.
@@ -76,11 +78,12 @@ class WalletsBloc extends Bloc<WalletsEvent, WalletsState> {
           isCreating: false,
           createCount: created ? state.createCount + 1 : null,
           createError: created ? null : failure.message,
+          createNotice: notice,
         );
       },
       failure: (_) => failure == null
           // Created but the refresh failed: still a success for the user.
-          ? state.copyWith(isCreating: false, createCount: state.createCount + 1)
+          ? state.copyWith(isCreating: false, createCount: state.createCount + 1, createNotice: notice)
           : state.copyWith(
               isCreating: false,
               createError: "Couldn't confirm the new wallet. Pull down to refresh the list.",

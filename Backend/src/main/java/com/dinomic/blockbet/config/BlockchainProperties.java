@@ -13,11 +13,15 @@ public record BlockchainProperties(
     @DefaultValue FaucetProperties faucet
 ) {
     /**
-     * What a new wallet receives from mainAccount. Wallets get no ETH: mainAccount pays the network fee
-     * of what they do. {@code tokenAmount} is in whole tokens (1000 = 1000 TTT), not the smallest unit.
+     * What a new wallet receives from mainAccount. Each wallet pays its own network fees, so the first
+     * {@code ethWalletsPerAccount} wallets of an account also get {@code ethAmount} ETH for gas; later wallets get
+     * tokens only (stops farming ETH by creating wallets). {@code tokenAmount} is in whole tokens (100 = 100 TTT)
+     * and {@code ethAmount} in ETH (0.005), not the smallest unit.
      */
     public record FaucetProperties(
-        @DefaultValue("100") BigDecimal tokenAmount
+        @DefaultValue("100") BigDecimal tokenAmount,
+        @DefaultValue("0.005") BigDecimal ethAmount,
+        @DefaultValue("2") int ethWalletsPerAccount
     ) {
     }
 

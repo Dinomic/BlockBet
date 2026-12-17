@@ -328,12 +328,15 @@ components:
           type: string
           enum:
             - FUNDING
+            - GAS_FUNDING
             - TOKEN_TRANSFER
             - BET_INTERNAL_PAYOUT
             - BET_PAYOUT
             - BET_STAKE
         amount:
-          description: amount in wei, when known (null for older receipts)
+          description: >
+            amount in the token's smallest unit, except GAS_FUNDING (starter ETH for fees) which is in wei;
+            null when not known
           type: integer
           nullable: true
         success:
@@ -354,7 +357,7 @@ components:
         toAddress:
           type: string
         amount:
-          description: token amount in wei
+          description: token amount in the token's smallest unit (see tokenDecimals of the wallets list)
           type: integer
         idempotencyKey:
           description: >
@@ -390,6 +393,7 @@ components:
         - address
         - publicKey
         - balance
+        - gasBalance
       properties:
         address:
           type: string
@@ -398,17 +402,34 @@ components:
         balance:
           description: token balance in the token's smallest unit (see tokenSymbol / tokenDecimals of the list)
           type: number
+        gasBalance:
+          description: ETH balance in wei, which the wallet spends on the network fees of its own transactions
+          type: number
 
     WalletPostResponse:
       type: object
       required:
         - address
         - publicKey
+        - funded
+        - gasFunded
       properties:
         address:
           type: string
         publicKey:
           type: string
+        funded:
+          description: >
+            true when everything the wallet was due arrived (starter tokens, plus ETH for fees for an
+            account's first wallets). The wallet is kept either way.
+          type: boolean
+        gasFunded:
+          description: whether the wallet received ETH for network fees
+          type: boolean
+        fundingError:
+          description: what went wrong when funded is false
+          type: string
+          nullable: true
 
     BetOptionInfo:
       type: object
