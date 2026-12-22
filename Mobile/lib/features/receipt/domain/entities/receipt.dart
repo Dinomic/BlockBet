@@ -11,8 +11,11 @@ enum ReceiptType {
   /// A bettor's stake going from their wallet to the bet's contract.
   betStake,
 
-  /// A winner's share paid by the contract when the bookie resolved the bet.
+  /// A winner's share, paid by the contract when they claimed it.
   betPayout,
+
+  /// A bettor's stake given back (claimed) after the bet was refunded.
+  betRefund,
 
   /// The part of a pool that goes to the BlockBet internal account.
   betInternalPayout,

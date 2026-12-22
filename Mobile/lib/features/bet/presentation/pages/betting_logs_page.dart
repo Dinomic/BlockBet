@@ -91,6 +91,7 @@ extension on BettingAction {
         BettingAction.resolved => Icons.emoji_events_outlined,
         BettingAction.refunded => Icons.undo_rounded,
         BettingAction.cautionFlagged => Icons.warning_amber_rounded,
+        BettingAction.claimed => Icons.savings_outlined,
         BettingAction.unknown => Icons.history_rounded,
       };
 }

@@ -58,7 +58,7 @@ public class TokenService implements ITokenService, ApplicationRunner {
                 .getAddress().toLowerCase();
             BigInteger balance = balanceOf(internalAccount);
             log.info("Main account {} holds {} {} (smallest unit: {})", internalAccount,
-                toDisplay(balance, token.decimals()), token.symbol(), balance);
+                ITokenService.toDisplay(balance, token.decimals()), token.symbol(), balance);
         } catch (RuntimeException e) {
             log.error("The token is not available, token features are disabled until it is fixed: {}", e.getMessage());
         }
@@ -141,10 +141,5 @@ public class TokenService implements ITokenService, ApplicationRunner {
             log.error("Could not call {} on the token", function.getName(), e);
             throw new BlockBetException(BlockBetError.BLOCKCHAIN_ERROR, "Could not reach the blockchain node");
         }
-    }
-
-    /** Only for the log: 1500000000000000000 with 18 decimals reads 1.5. */
-    private static String toDisplay(BigInteger amount, int decimals) {
-        return new java.math.BigDecimal(amount).movePointLeft(decimals).stripTrailingZeros().toPlainString();
     }
 }

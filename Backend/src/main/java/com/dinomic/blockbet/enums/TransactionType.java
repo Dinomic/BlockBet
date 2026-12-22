@@ -8,8 +8,10 @@ public enum TransactionType {
     TOKEN_TRANSFER,
     /** The part of a bet's pool paid to the internal account when the bet was resolved. */
     BET_INTERNAL_PAYOUT,
-    /** What a winner received from the contract when its bet was resolved (one row per winner, same tx hash). */
+    /** What a winner received from the contract when they claimed their share of a resolved bet. */
     BET_PAYOUT,
     /** The stake a bettor sent to the contract when placing a bet. */
-    BET_STAKE;
+    BET_STAKE,
+    /** The stake a bettor took back (claim) from a bet the internal team refunded. */
+    BET_REFUND;
 }

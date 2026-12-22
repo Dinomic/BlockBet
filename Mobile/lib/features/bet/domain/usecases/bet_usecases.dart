@@ -80,6 +80,14 @@ class ResolveBet implements UseCase<String, ResolveBetParams> {
       _repository.resolveBet(betId: params.betId, winner: params.winner);
 }
 
+class ClaimBet implements UseCase<String, int> {
+  const ClaimBet(this._repository);
+  final BetRepository _repository;
+
+  @override
+  Future<Result<String>> call(int betId) => _repository.claim(betId);
+}
+
 class ResolveBetParams extends Equatable {
   const ResolveBetParams({required this.betId, required this.winner});
   final int betId;

@@ -6,6 +6,7 @@ enum BettingAction {
   resolved('Result picked'),
   refunded('Bet refunded'),
   cautionFlagged('Not resolved in time'),
+  claimed('Claimed'),
   unknown('Betting action');
 
   const BettingAction(this.label);
@@ -34,7 +35,7 @@ class BettingLog extends Equatable {
   /// Option letter (`A`..`E`) the action is about, when there is one.
   final String? option;
 
-  /// Wei the action moved (the stake of a placed bet).
+  /// Tokens the action moved (the stake of a placed bet, the amount claimed).
   final BigInt? amount;
   final String? txHash;
   final String? detail;

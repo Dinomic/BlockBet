@@ -123,7 +123,7 @@ void main() {
     expect(gas.every((r) => r.isEthAmount && r.amount == BigInt.from(5000000000000000)), isTrue);
   });
 
-  test('a bookie creates a bet, a bettor places one, the bookie resolves it and the winner is paid', () async {
+  test('a bookie creates a bet, a bettor places one, the bookie resolves it and the winner claims', () async {
     await signUpAndLogin('bookie@example.com');
     final wallets = WalletRemoteDataSourceImpl(client);
     final bets = BetRemoteDataSourceImpl(client);
@@ -155,15 +155,31 @@ void main() {
     expect(bet.pool, stake);
     expect(bet.options.first.bettors, 1);
 
+    expect(bet.myOption, 'A');
+    expect(bet.canClaim, isFalse);
+
     await bets.resolveBet(betId: betId, winner: 'A');
     bet = await bets.getBet(betId);
     expect(bet.status, BetStatus.resolved);
     expect(bet.winner, 'A');
+    expect(bet.payoutEach, stake);
+    expect(bet.claimable, stake);
 
-    final balance = (await wallets.getWallets()).single.balanceWei;
-    expect(balance, SandboxStore.walletFunding); // staked 1, got the whole pool back
+    // Resolving pays nobody: the winner claims.
+    expect((await wallets.getWallets()).single.balanceWei, SandboxStore.walletFunding - stake);
+    await bets.claim(betId);
+    expect((await wallets.getWallets()).single.balanceWei, SandboxStore.walletFunding); // got the whole pool back
+    bet = await bets.getBet(betId);
+    expect(bet.claimed, isTrue);
+    expect(bet.canClaim, isFalse);
+    await expectLater(
+      bets.claim(betId),
+      throwsA(isA<ServerException>().having((e) => e.statusCode, 'status', 409)),
+    );
+
     final logs = await bets.getBettingLogs(offset: 0, limit: 20);
     expect(logs.logs.map((l) => l.action), [
+      BettingAction.claimed,
       BettingAction.resolved,
       BettingAction.placed,
       BettingAction.created,

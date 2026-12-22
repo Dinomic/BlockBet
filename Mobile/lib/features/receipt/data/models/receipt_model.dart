@@ -36,6 +36,7 @@ class ReceiptModel {
         'TOKEN_TRANSFER' => ReceiptType.tokenTransfer,
         'BET_STAKE' => ReceiptType.betStake,
         'BET_PAYOUT' => ReceiptType.betPayout,
+        'BET_REFUND' => ReceiptType.betRefund,
         'BET_INTERNAL_PAYOUT' => ReceiptType.betInternalPayout,
         _ => ReceiptType.unknown,
       };

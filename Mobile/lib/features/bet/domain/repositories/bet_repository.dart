@@ -18,4 +18,7 @@ abstract class BetRepository {
 
   /// Bookie: pick the winning option ([winner] is a letter). Returns the tx hash.
   Future<Result<String>> resolveBet({required int betId, required String winner});
+
+  /// Bettor: take what a settled bet owes the account (winnings or the refunded stake). Returns the tx hash.
+  Future<Result<String>> claim(int betId);
 }

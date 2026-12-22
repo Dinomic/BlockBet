@@ -40,13 +40,14 @@ import org.web3j.protocol.core.methods.response.Log;
 import org.web3j.protocol.core.methods.response.TransactionReceipt;
 import org.web3j.tx.RawTransactionManager;
 import org.web3j.tx.response.PollingTransactionReceiptProcessor;
+import org.web3j.utils.Convert;
 import org.web3j.utils.Numeric;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
@@ -85,15 +86,18 @@ public class BetContractService implements IBetContractService, ApplicationRunne
         new TypeReference<Uint256>() {
         }));
 
-    private static final Event PAYOUT = new Event("Payout", Arrays.asList(
+    private static final Event BET_RESOLVED = new Event("BetResolved", Arrays.asList(
         new TypeReference<Uint256>(true) {
         },
-        new TypeReference<Address>(true) {
+        new TypeReference<Uint8>() {
         },
         new TypeReference<Uint256>() {
         },
-        new TypeReference<Bool>() {
+        new TypeReference<Uint256>() {
         }));
+
+    /** approve(pool, MAX_ALLOWANCE) once per wallet and pool: later bets need no approve. */
+    static final BigInteger MAX_ALLOWANCE = BigInteger.TWO.pow(256).subtract(BigInteger.ONE);
 
     @Autowired
     BlockchainProperties blockchainProperties;
@@ -136,7 +140,8 @@ public class BetContractService implements IBetContractService, ApplicationRunne
             return cached;
         }
 
-        String bin = loadBin(type);
+        // The token is a constructor argument: another token means another deployment, so it is part of the hash.
+        String bin = loadBin(type) + FunctionEncoder.encodeConstructor(List.of(new Address(tokenAddress())));
         String codeHash = Hash.sha3String(bin);
 
         BetContract contract = betContractRepo.findByCodeHash(codeHash)
@@ -160,7 +165,7 @@ public class BetContractService implements IBetContractService, ApplicationRunne
 
     private BetContract deploy(BetContractType type, String bin, String codeHash) {
         Credentials deployer = Credentials.create(blockchainProperties.mainAccount().privateKey());
-        TransactionReceipt receipt = send(deployer, "", bin, BigInteger.ZERO);
+        TransactionReceipt receipt = send(deployer, "", bin);
 
         BetContract contract = new BetContract();
         contract.setContractType(type);
@@ -195,17 +200,21 @@ public class BetContractService implements IBetContractService, ApplicationRunne
         return Credentials.create(blockchainProperties.mainAccount().privateKey()).getAddress().toLowerCase();
     }
 
+    private String tokenAddress() {
+        return blockchainProperties.token().address();
+    }
+
     @Override
     public CreatedBet createBet(Wallet bookie, BetContract contract, List<String> optionNames,
-                                BigInteger stakeWei, BigInteger durationSeconds) {
+                                BigInteger stake, BigInteger durationSeconds) {
         List<Utf8String> names = optionNames.stream().map(Utf8String::new).toList();
         Function function = new Function("createBet",
             Arrays.asList(new DynamicArray<>(Utf8String.class, names),
-                new Uint256(stakeWei), new Uint256(durationSeconds)),
+                new Uint256(stake), new Uint256(durationSeconds)),
             List.of());
 
         TransactionReceipt receipt = send(Credentials.create(bookie.getPrivateKey()), contract.getAddress(),
-            FunctionEncoder.encode(function), BigInteger.ZERO);
+            FunctionEncoder.encode(function));
 
         String createdTopic = EventEncoder.encode(BET_CREATED);
         for (Log eventLog : receipt.getLogs()) {
@@ -222,12 +231,33 @@ public class BetContractService implements IBetContractService, ApplicationRunne
 
     @Override
     public TransactionReceipt placeBet(Wallet bettor, BetContract contract, long chainBetId, ChainOption option,
-                                       BigInteger stakeWei) {
+                                       BigInteger stake) {
+        Credentials credentials = Credentials.create(bettor.getPrivateKey());
+        ensureAllowance(credentials, contract.getAddress(), stake);
+
         Function function = new Function("placeBet",
             Arrays.asList(new Uint256(chainBetId), new Uint8(option.toChain())), List.of());
+        return send(credentials, contract.getAddress(), FunctionEncoder.encode(function));
+    }
 
-        return send(Credentials.create(bettor.getPrivateKey()), contract.getAddress(),
-            FunctionEncoder.encode(function), stakeWei);
+    /**
+     * placeBet takes the stake with transferFrom, which the token only allows up to what the wallet approved. The
+     * first bet of a wallet on a pool approves the maximum, so later bets are one transaction. send() waits for
+     * the approve to be mined and fails if it reverted, so placeBet is only sent once the allowance is in place.
+     */
+    private void ensureAllowance(Credentials owner, String spender, BigInteger needed) {
+        Function allowance = new Function("allowance",
+            Arrays.asList(new Address(owner.getAddress()), new Address(spender)),
+            List.of(new TypeReference<Uint256>() {
+            }));
+        BigInteger current = (BigInteger) ethCall(tokenAddress(), allowance).get(0).getValue();
+        if (current.compareTo(needed) >= 0) {
+            return;
+        }
+        Function approve = new Function("approve",
+            Arrays.asList(new Address(spender), new Uint256(MAX_ALLOWANCE)), List.of());
+        TransactionReceipt receipt = send(owner, tokenAddress(), FunctionEncoder.encode(approve));
+        log.info("Wallet {} approved bet contract {} (tx {})", owner.getAddress(), spender, receipt.getTransactionHash());
     }
 
     @Override
@@ -236,35 +266,31 @@ public class BetContractService implements IBetContractService, ApplicationRunne
             Arrays.asList(new Uint256(chainBetId), new Uint8(winner.toChain())), List.of());
 
         TransactionReceipt receipt = send(Credentials.create(bookie.getPrivateKey()), contract.getAddress(),
-            FunctionEncoder.encode(function), BigInteger.ZERO);
-
-        BigInteger internalPayout = BigInteger.ZERO;
-        String payoutTopic = EventEncoder.encode(INTERNAL_PAYOUT);
-        for (Log eventLog : receipt.getLogs()) {
-            if (contract.getAddress().equalsIgnoreCase(eventLog.getAddress())
-                && !eventLog.getTopics().isEmpty() && payoutTopic.equals(eventLog.getTopics().get(0))) {
-                internalPayout = internalPayout.add(Numeric.toBigInt(eventLog.getData()));
-            }
-        }
-        return new ResolvedBet(receipt, internalPayout, parsePayouts(receipt.getLogs(), contract.getAddress()));
+            FunctionEncoder.encode(function));
+        return parseResolved(receipt, contract.getAddress());
     }
 
-    /** The Payout events the contract emitted in a resolve transaction, one per winner. */
-    static List<WinnerPayout> parsePayouts(List<Log> logs, String contractAddress) {
-        String payoutTopic = EventEncoder.encode(PAYOUT);
-        List<WinnerPayout> payouts = new ArrayList<>();
-        for (Log eventLog : logs) {
-            if (!contractAddress.equalsIgnoreCase(eventLog.getAddress())
-                || eventLog.getTopics().size() < 3 || !payoutTopic.equals(eventLog.getTopics().get(0))) {
+    /** Reads the InternalPayout and BetResolved events of a resolve transaction. */
+    static ResolvedBet parseResolved(TransactionReceipt receipt, String contractAddress) {
+        String internalTopic = EventEncoder.encode(INTERNAL_PAYOUT);
+        String resolvedTopic = EventEncoder.encode(BET_RESOLVED);
+        BigInteger internalPayout = BigInteger.ZERO;
+        BigInteger payoutEach = BigInteger.ZERO;
+        BigInteger winners = BigInteger.ZERO;
+        for (Log eventLog : receipt.getLogs()) {
+            if (!contractAddress.equalsIgnoreCase(eventLog.getAddress()) || eventLog.getTopics().isEmpty()) {
                 continue;
             }
-            String to = ((Address) FunctionReturnDecoder.decodeIndexedValue(
-                eventLog.getTopics().get(2), new TypeReference<Address>() {
-                })).getValue();
-            List<Type> data = FunctionReturnDecoder.decode(eventLog.getData(), PAYOUT.getNonIndexedParameters());
-            payouts.add(new WinnerPayout(to.toLowerCase(), (BigInteger) data.get(0).getValue(), (Boolean) data.get(1).getValue()));
+            String topic = eventLog.getTopics().get(0);
+            if (internalTopic.equals(topic)) {
+                internalPayout = internalPayout.add(Numeric.toBigInt(eventLog.getData()));
+            } else if (resolvedTopic.equals(topic)) {
+                List<Type> data = FunctionReturnDecoder.decode(eventLog.getData(), BET_RESOLVED.getNonIndexedParameters());
+                payoutEach = (BigInteger) data.get(1).getValue();
+                winners = (BigInteger) data.get(2).getValue();
+            }
         }
-        return payouts;
+        return new ResolvedBet(receipt, internalPayout, payoutEach, winners);
     }
 
     @Override
@@ -272,7 +298,31 @@ public class BetContractService implements IBetContractService, ApplicationRunne
         Function function = new Function("refundExpired", List.of(new Uint256(chainBetId)), List.of());
 
         return send(Credentials.create(blockchainProperties.mainAccount().privateKey()), contract.getAddress(),
-            FunctionEncoder.encode(function), BigInteger.ZERO).getTransactionHash();
+            FunctionEncoder.encode(function)).getTransactionHash();
+    }
+
+    @Override
+    public TransactionReceipt claim(Wallet wallet, BetContract contract, long chainBetId) {
+        Function function = new Function("claim", List.of(new Uint256(chainBetId)), List.of());
+        return send(Credentials.create(wallet.getPrivateKey()), contract.getAddress(), FunctionEncoder.encode(function));
+    }
+
+    @Override
+    public BigInteger claimable(BetContract contract, long chainBetId, String address) {
+        Function function = new Function("claimable",
+            Arrays.asList(new Uint256(chainBetId), new Address(address)),
+            List.of(new TypeReference<Uint256>() {
+            }));
+        return (BigInteger) ethCall(contract.getAddress(), function).get(0).getValue();
+    }
+
+    @Override
+    public boolean hasClaimed(BetContract contract, long chainBetId, String address) {
+        Function function = new Function("claimed",
+            Arrays.asList(new Uint256(chainBetId), new Address(address)),
+            List.of(new TypeReference<Bool>() {
+            }));
+        return (Boolean) ethCall(contract.getAddress(), function).get(0).getValue();
     }
 
     @Override
@@ -292,6 +342,8 @@ public class BetContractService implements IBetContractService, ApplicationRunne
             new TypeReference<Uint8>() {
             },
             new TypeReference<DynamicArray<Uint256>>() {
+            },
+            new TypeReference<Uint256>() {
             }));
 
         @SuppressWarnings("unchecked")
@@ -306,33 +358,39 @@ public class BetContractService implements IBetContractService, ApplicationRunne
             (BigInteger) market.get(3).getValue(),
             ChainStatus.fromChain((BigInteger) state.get(0).getValue()),
             ChainOption.fromChain((BigInteger) state.get(1).getValue()),
-            counts.stream().map(Uint256::getValue).toList());
+            counts.stream().map(Uint256::getValue).toList(),
+            (BigInteger) state.get(3).getValue());
     }
 
     private List<Type> call(BetContract contract, String name, long chainBetId, List<TypeReference<?>> outputs) {
-        Function function = new Function(name, List.of(new Uint256(chainBetId)), outputs);
+        return ethCall(contract.getAddress(), new Function(name, List.of(new Uint256(chainBetId)), outputs));
+    }
+
+    /** A read (eth_call): runs on the node, costs no gas. */
+    private List<Type> ethCall(String to, Function function) {
         try {
             EthCall response = web3j.ethCall(
-                Transaction.createEthCallTransaction(null, contract.getAddress(), FunctionEncoder.encode(function)),
+                Transaction.createEthCallTransaction(null, to, FunctionEncoder.encode(function)),
                 DefaultBlockParameterName.LATEST).send();
             if (response.hasError()) {
                 throw revertOrChainError(response.getError().getMessage());
             }
             return FunctionReturnDecoder.decode(response.getValue(), function.getOutputParameters());
         } catch (IOException e) {
-            log.error("Could not read {}({}) from the contract", name, chainBetId, e);
+            log.error("Could not read {} from {}", function.getName(), to, e);
             throw new BlockBetException(BlockBetError.BLOCKCHAIN_ERROR, "Could not reach the blockchain node");
         }
     }
 
     /**
      * Estimates gas first (this runs the call, so a revert such as "Betting closed" comes back as a readable
-     * 4xx before anything is sent), then sends and waits for the receipt.
+     * 4xx before anything is sent), then sends and waits for the receipt. Sends no ETH: the stakes are tokens.
      * Callers must serialize sends per user wallet (the service row-locks it): the nonce is read from the node.
      * mainAccount has no row to lock, so its broadcast (not the wait for the block) takes the nonce lock.
      */
-    private TransactionReceipt send(Credentials credentials, String to, String data, BigInteger value) {
+    private TransactionReceipt send(Credentials credentials, String to, String data) {
         String from = credentials.getAddress();
+        BigInteger value = BigInteger.ZERO;
         try {
             BigInteger gasPrice = web3j.ethGasPrice().send().getGasPrice();
 
@@ -343,11 +401,14 @@ public class BetContractService implements IBetContractService, ApplicationRunne
             }
             BigInteger gasLimit = estimate.getAmountUsed().multiply(BigInteger.valueOf(12)).divide(BigInteger.TEN);
 
-            BigInteger needed = value.add(gasPrice.multiply(gasLimit));
+            BigInteger needed = gasPrice.multiply(gasLimit);
             BigInteger balance = web3j.ethGetBalance(from, DefaultBlockParameterName.LATEST).send().getBalance();
             if (balance.compareTo(needed) < 0) {
                 throw new BlockBetException(BlockBetError.INSUFFICIENT_BALANCE,
-                    "Insufficient balance: the wallet must cover the stake plus the network fee");
+                    "Not enough ETH to pay the network fee: it needs up to " + Convert.fromWei(
+                        new BigDecimal(needed), Convert.Unit.ETHER).stripTrailingZeros().toPlainString()
+                        + " ETH and the wallet has " + Convert.fromWei(new BigDecimal(balance), Convert.Unit.ETHER)
+                        .stripTrailingZeros().toPlainString() + " ETH");
             }
 
             RawTransactionManager txManager = new RawTransactionManager(

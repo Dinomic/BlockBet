@@ -32,6 +32,9 @@ class BetRepositoryImpl implements BetRepository {
   Future<Result<String>> resolveBet({required int betId, required String winner}) =>
       _write(() => remote.resolveBet(betId: betId, winner: winner));
 
+  @override
+  Future<Result<String>> claim(int betId) => _write(() => remote.claim(betId));
+
   Future<Result<T>> _read<T>(Future<T> Function() action) async {
     try {
       return Success(await action());

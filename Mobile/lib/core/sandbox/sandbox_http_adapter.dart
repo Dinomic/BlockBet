@@ -99,15 +99,21 @@ class SandboxHttpAdapter implements HttpClientAdapter {
 
     if (path == '/blockbet/bets' && method == 'GET') return _betsPage(o);
     final betMatch = RegExp(r'^/blockbet/bets/(\d+)$').firstMatch(path);
-    if (betMatch != null && method == 'GET') return _betJson(_findBet(int.parse(betMatch.group(1)!)));
+    if (betMatch != null && method == 'GET') {
+      return _betJson(_findBet(int.parse(betMatch.group(1)!)), account: account);
+    }
 
     if (path == '/bettor/betting-logs' && method == 'GET') return _logsPage(account, o);
     final placeMatch = RegExp(r'^/bettor/bets/[\w-]+/(\d+)/place$').firstMatch(path);
     if (placeMatch != null && method == 'POST') {
       return _placeBet(account, int.parse(placeMatch.group(1)!), o);
     }
+    final claimMatch = RegExp(r'^/bettor/bets/[\w-]+/(\d+)/claim$').firstMatch(path);
+    if (claimMatch != null && method == 'POST') {
+      return _claim(account, int.parse(claimMatch.group(1)!));
+    }
 
-    if (path.startsWith('/bookie/bets/') && method == 'POST' && !path.endsWith('/place')) {
+    if (path.startsWith('/bookie/bets/') && method == 'POST') {
       return _createBet(account, o);
     }
     final resultMatch = RegExp(r'^/bookie/bets/[\w-]+/(\d+)/result$').firstMatch(path);
@@ -417,12 +423,28 @@ class SandboxHttpAdapter implements HttpClientAdapter {
     return now.isAfter(close.add(_sevenDays)) ? 'CAUTION' : 'CLOSED';
   }
 
-  Map<String, dynamic> _betJson(Map<String, dynamic> bet) {
+  /// What the participant can claim now, like the contract's `claimable`.
+  BigInt _claimable(Map<String, dynamic> bet, Map<String, dynamic> participant) {
+    if (bet['resolved'] != true || participant['claimed'] == true) return BigInt.zero;
+    if (participant['option'] != bet['winner']) return BigInt.zero;
+    return BigInt.parse((bet['payoutEach'] as String?) ?? '0');
+  }
+
+  /// [account] adds the caller's own part (only the bet detail does, like the backend).
+  Map<String, dynamic> _betJson(Map<String, dynamic> bet, {Map<String, dynamic>? account}) {
     final id = bet['betId'] as int;
     final names = (bet['options'] as List).cast<String>();
     final parts = _participants(id);
     final stake = BigInt.parse(bet['stake'] as String);
+    final mine = account == null ? null : parts.where((p) => p['email'] == account['email']).firstOrNull;
     return {
+      'payoutEach': (bet['payoutEach'] as String?) ?? '0',
+      if (mine != null) ...{
+        'myWalletAddress': mine['wallet'],
+        'myOption': mine['option'],
+        'claimable': _claimable(bet, mine).toString(),
+        'claimed': mine['claimed'] == true,
+      },
       'betId': id,
       'title': bet['title'],
       'description': bet['description'],
@@ -568,9 +590,9 @@ class SandboxHttpAdapter implements HttpClientAdapter {
     return {'txHash': hash};
   }
 
-  /// Like the contract: the pool is split evenly between the winners, the remainder (or the whole pool when
-  /// nobody picked the winner) goes to the internal account. Unlike the real contract, the bookie may resolve
-  /// before the closing time, so a sandbox bet can be finished without waiting.
+  /// Like the contract: the pool is split evenly between the winners, who each claim their share later; the
+  /// remainder (or the whole pool when nobody picked the winner) goes to the internal account now. Unlike the
+  /// real contract, the bookie may resolve before the closing time, so a sandbox bet can be finished without waiting.
   Object? _resolveBet(Map<String, dynamic> account, int betId, RequestOptions o) {
     final winner = _body(o)['winner'];
     if (winner is! String || winner.isEmpty) throw const _ApiError(400, 'winner is required');
@@ -593,25 +615,8 @@ class SandboxHttpAdapter implements HttpClientAdapter {
     final winners = parts.where((p) => p['option'] == winner).toList();
     final hash = SandboxStore.randomHash();
 
-    var paid = BigInt.zero;
-    if (winners.isNotEmpty) {
-      final share = pool ~/ BigInt.from(winners.length);
-      for (final p in winners) {
-        final wallet = _walletByAddress(p['wallet'] as String);
-        if (wallet != null) {
-          wallet['balance'] = (BigInt.parse(wallet['balance'] as String) + share).toString();
-        }
-        _addReceipt(
-          hash: hash,
-          from: SandboxStore.contractAddress,
-          to: p['wallet'] as String,
-          type: 'BET_PAYOUT',
-          amount: share,
-        );
-        paid += share;
-      }
-    }
-    final rest = pool - paid;
+    final share = winners.isEmpty ? BigInt.zero : pool ~/ BigInt.from(winners.length);
+    final rest = pool - share * BigInt.from(winners.length);
     if (rest > BigInt.zero) {
       _addReceipt(
         hash: hash,
@@ -624,6 +629,7 @@ class SandboxHttpAdapter implements HttpClientAdapter {
 
     bet['resolved'] = true;
     bet['winner'] = winner;
+    bet['payoutEach'] = share.toString();
     _log(
       action: 'BET_RESOLVED',
       betId: betId,
@@ -631,7 +637,40 @@ class SandboxHttpAdapter implements HttpClientAdapter {
       wallet: bet['bookieAddress'] as String,
       option: winner,
       txHash: hash,
-      detail: 'winners=${winners.length}; internalPayoutWei=$rest',
+      detail: 'winners=${winners.length}; payoutEach=$share; internalPayout=$rest',
+    );
+    _dirty = true;
+    return {'txHash': hash};
+  }
+
+  /// Like the contract's claim: pays the caller's share of a resolved bet into the wallet that bet.
+  Object? _claim(Map<String, dynamic> account, int betId) {
+    final bet = _findBet(betId);
+    final email = account['email'] as String;
+    final participant = _participants(betId).where((p) => p['email'] == email).firstOrNull;
+    if (participant == null) throw const _ApiError(409, 'You did not bet on this bet');
+    if (bet['resolved'] != true) throw const _ApiError(409, 'This bet has no result yet');
+    if (participant['claimed'] == true) throw const _ApiError(409, 'You have already claimed on this bet');
+    final amount = _claimable(bet, participant);
+    if (amount == BigInt.zero) throw const _ApiError(409, 'Your option did not win, there is nothing to claim');
+
+    final address = participant['wallet'] as String;
+    final wallet = _walletByAddress(address);
+    if (wallet != null) {
+      wallet['balance'] = (BigInt.parse(wallet['balance'] as String) + amount).toString();
+    }
+    participant['claimed'] = true;
+    final hash = SandboxStore.randomHash();
+    _addReceipt(hash: hash, from: SandboxStore.contractAddress, to: address, type: 'BET_PAYOUT', amount: amount);
+    _log(
+      action: 'BET_CLAIMED',
+      betId: betId,
+      email: email,
+      wallet: address,
+      option: participant['option'] as String,
+      amount: amount,
+      txHash: hash,
+      detail: 'winnings',
     );
     _dirty = true;
     return {'txHash': hash};

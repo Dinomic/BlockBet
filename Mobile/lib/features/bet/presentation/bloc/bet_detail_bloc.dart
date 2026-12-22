@@ -86,12 +86,18 @@ class BetResolved extends BetDetailEvent {
   List<Object?> get props => [winner];
 }
 
+/// Bettor: take the winnings, or the stake of a refunded bet.
+class BetClaimed extends BetDetailEvent {
+  const BetClaimed();
+}
+
 class BetDetailBloc extends Bloc<BetDetailEvent, BetDetailState> {
   BetDetailBloc({
     required this.betId,
     required GetBet getBet,
     required PlaceBet placeBet,
     required ResolveBet resolveBet,
+    required ClaimBet claimBet,
   })
       // ignore: prefer_initializing_formals
       : _getBet = getBet,
@@ -99,16 +105,20 @@ class BetDetailBloc extends Bloc<BetDetailEvent, BetDetailState> {
         _placeBet = placeBet,
         // ignore: prefer_initializing_formals
         _resolveBet = resolveBet,
+        // ignore: prefer_initializing_formals
+        _claimBet = claimBet,
         super(const BetDetailState()) {
     on<BetDetailRequested>(_onRequested);
     on<BetPlaced>(_onPlaced);
     on<BetResolved>(_onResolved);
+    on<BetClaimed>(_onClaimed);
   }
 
   final int betId;
   final GetBet _getBet;
   final PlaceBet _placeBet;
   final ResolveBet _resolveBet;
+  final ClaimBet _claimBet;
 
   Future<void> _onRequested(BetDetailRequested event, Emitter<BetDetailState> emit) async {
     if (state.bet == null) emit(state.copyWith(status: BetDetailStatus.loading, clearError: true));
@@ -137,7 +147,16 @@ class BetDetailBloc extends Bloc<BetDetailEvent, BetDetailState> {
     emit(state.copyWith(isActing: true, clearActionError: true));
     final result = await _resolveBet(ResolveBetParams(betId: betId, winner: event.winner));
     await _finish(emit, result.when(success: (_) => null, failure: (f) => f.message),
-        'Result saved. The pool has been paid out.');
+        'Result saved. Winners can now claim their share.');
+  }
+
+  Future<void> _onClaimed(BetClaimed event, Emitter<BetDetailState> emit) async {
+    if (state.isActing) return;
+    final refund = state.bet?.status == BetStatus.refunded;
+    emit(state.copyWith(isActing: true, clearActionError: true));
+    final result = await _claimBet(betId);
+    await _finish(emit, result.when(success: (_) => null, failure: (f) => f.message),
+        refund ? 'Your stake is back in your wallet.' : 'Your winnings are in your wallet.');
   }
 
   /// Reloads the bet after an action (also after a failure: a lost answer may still have changed it).

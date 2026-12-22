@@ -31,7 +31,8 @@ public class GeneralController implements BlockbetApi {
 
     @Override
     public ResponseEntity<BetResponse> blockbetBetsBetIdGet(BigInteger betId) {
-        return ResponseEntity.ok(blockBetService.handleBetsBetIdGetRequest(betId));
+        Account account = blockBetUtil.getAccountFromRequest();
+        return ResponseEntity.ok(blockBetService.handleBetsBetIdGetRequest(account, betId));
     }
 
     @Override

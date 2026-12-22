@@ -161,7 +161,8 @@ components:
       type: string
       description: >
         OPEN: bets accepted. CLOSED: betting time is over, waiting for the bookie's result.
-        RESOLVED: winner picked and paid out. REFUNDED: the internal team gave everybody their stake back.
+        RESOLVED: winner picked, each winner claims their share. REFUNDED: the internal team cancelled the bet,
+        each bettor claims their stake back.
         CAUTION: the bookie has not resolved for too long, the internal team has to handle it.
       enum:
         - OPEN
@@ -218,11 +219,27 @@ components:
           items:
             $ref: '#/components/schemas/BetOptionInfo'
         stake:
-          description: wei each bettor sends
+          description: tokens (smallest unit) each bettor pays
           type: integer
         pool:
-          description: total wei staked on this bet (stake x number of bettors)
+          description: total tokens staked on this bet (stake x number of bettors)
           type: integer
+        payoutEach:
+          description: what each winner can claim, once the bet is resolved (0 before, or when nobody won)
+          type: integer
+        myWalletAddress:
+          description: only in GET /blockbet/bets/{betId}, the caller's wallet that bet on this bet (absent if none)
+          type: string
+        myOption:
+          $ref: '#/components/schemas/BetOption'
+        claimable:
+          description: >
+            only in GET /blockbet/bets/{betId}: what the caller can claim now (their share if their option won,
+            their stake if the bet was refunded); 0 when nothing, or already claimed
+          type: integer
+        claimed:
+          description: only in GET /blockbet/bets/{betId}, true once the caller has claimed on this bet
+          type: boolean
         closeTime:
           type: string
           format: date-time
@@ -333,6 +350,7 @@ components:
             - BET_INTERNAL_PAYOUT
             - BET_PAYOUT
             - BET_STAKE
+            - BET_REFUND
         amount:
           description: >
             amount in the token's smallest unit, except GAS_FUNDING (starter ETH for fees) which is in wei;

@@ -21,5 +21,6 @@ public interface IBlockBetService {
 
     BetsGetResponse handleBetsGetRequest(@NotNull BigInteger offset, @NotNull BigInteger limit);
 
-    BetResponse handleBetsBetIdGetRequest(@NotNull BigInteger betId);
+    /** The bet, plus the caller's own part in it (their wallet, option, what they can claim). */
+    BetResponse handleBetsBetIdGetRequest(@NotNull Account account, @NotNull BigInteger betId);
 }

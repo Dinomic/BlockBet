@@ -33,6 +33,25 @@ paths:
               schema:
                 $ref: 'blockbetApi.yaml#/components/schemas/TxHashResponse'
 
+  /bettor/bets/multiple-option-simple-pool/{betId}/claim:
+    post:
+      summary: >
+        (bettor) once the bet is settled, take what it owes the caller: their share if their option won, or their
+        stake back if the bet was refunded. Sent from the wallet that placed the bet, which pays the network fee.
+      parameters:
+        - in: path
+          name: betId
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'blockbetApi.yaml#/components/schemas/TxHashResponse'
+
   /bettor/betting-logs:
     get:
       summary: list the betting actions of the caller (bets created, bets placed, results picked), newest first
@@ -71,7 +90,9 @@ components:
         - option
       properties:
         fromAddress:
-          description: the bettor's wallet that pays the stake
+          description: >
+            the bettor's wallet that pays the stake (in tokens) and the network fee (in ETH). Its first bet on this
+            contract also sends an approve transaction, so the contract can take the stake.
           type: string
         option:
           $ref: 'blockbetApi.yaml#/components/schemas/BetOption'
@@ -81,12 +102,14 @@ components:
       description: >
         BET_CREATED: a bookie created a bet. BET_PLACED: a bettor placed a bet. BET_RESOLVED: a bookie picked the winner.
         BET_REFUNDED: the internal team refunded the bet. BET_CAUTION_FLAGGED: the bet was not resolved in time.
+        BET_CLAIMED: a bettor took their winnings or their refunded stake.
       enum:
         - BET_CREATED
         - BET_PLACED
         - BET_RESOLVED
         - BET_REFUNDED
         - BET_CAUTION_FLAGGED
+        - BET_CLAIMED
 
     BettingLogsGetResponse:
       type: object
@@ -122,7 +145,7 @@ components:
         option:
           $ref: 'blockbetApi.yaml#/components/schemas/BetOption'
         amount:
-          description: wei the action moved, when known (the stake of a placed bet)
+          description: tokens (smallest unit) the action moved, when known (the stake of a placed bet, the amount claimed)
           type: integer
         txHash:
           type: string

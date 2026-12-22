@@ -31,6 +31,7 @@ _Direction _directionOf(Receipt r, Set<String> myAddresses) {
     case ReceiptType.betStake:
       return _Direction.betStake;
     case ReceiptType.betPayout:
+    case ReceiptType.betRefund:
     case ReceiptType.betInternalPayout:
       return _Direction.betPayout;
     case ReceiptType.tokenTransfer:
@@ -150,8 +151,11 @@ class _ReceiptTile extends StatelessWidget {
         _Direction.sent => 'Sent',
         _Direction.received => 'Received',
         _Direction.betStake => 'Bet placed',
-        _Direction.betPayout =>
-          receipt.type == ReceiptType.betInternalPayout ? 'Pool remainder' : 'Bet winnings',
+        _Direction.betPayout => switch (receipt.type) {
+            ReceiptType.betInternalPayout => 'Pool remainder',
+            ReceiptType.betRefund => 'Bet refund',
+            _ => 'Bet winnings',
+          },
       };
 
   IconData get _icon => switch (direction) {
@@ -160,7 +164,8 @@ class _ReceiptTile extends StatelessWidget {
         _Direction.sent => Icons.north_east_rounded,
         _Direction.received => Icons.south_west_rounded,
         _Direction.betStake => Icons.casino_outlined,
-        _Direction.betPayout => Icons.emoji_events_outlined,
+        _Direction.betPayout =>
+          receipt.type == ReceiptType.betRefund ? Icons.undo_rounded : Icons.emoji_events_outlined,
       };
 
   /// The other side of the transfer.

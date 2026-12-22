@@ -45,18 +45,37 @@ public interface IBetContractService {
      */
     BetContract currentContract(BetContractType type);
 
-    /** Sends createBet (2 to 5 option names) and waits until it is mined. */
+    /** Sends createBet (2 to 5 option names, stake in the token's smallest unit) and waits until it is mined. */
     CreatedBet createBet(Wallet bookie, BetContract contract, List<String> optionNames,
-                         BigInteger stakeWei, BigInteger durationSeconds);
+                         BigInteger stake, BigInteger durationSeconds);
 
-    /** Sends placeBet with the stake as value and waits until it is mined. Returns the receipt of the transaction. */
-    TransactionReceipt placeBet(Wallet bettor, BetContract contract, long chainBetId, ChainOption option, BigInteger stakeWei);
+    /**
+     * Takes the stake in tokens from the wallet: if the wallet has not yet allowed the contract to take that much,
+     * first sends approve(contract, max) and waits until it is mined and succeeded, then sends placeBet and waits.
+     * The wallet pays the gas of both. Returns the receipt of the placeBet transaction.
+     */
+    TransactionReceipt placeBet(Wallet bettor, BetContract contract, long chainBetId, ChainOption option, BigInteger stake);
 
-    /** Sends resolve and waits until it is mined (the payouts happen in this transaction). */
+    /**
+     * Sends resolve and waits until it is mined. Winners are not paid here, each one claims; only the remainder
+     * (or the whole pool when nobody won) goes to the internal account in this transaction.
+     */
     ResolvedBet resolve(Wallet bookie, BetContract contract, long chainBetId, ChainOption winner);
 
-    /** Sends refundExpired, signed by the internal account (blockchain.mainAccount), and waits until it is mined. */
+    /**
+     * Sends refundExpired, signed by the internal account (blockchain.mainAccount), and waits until it is mined.
+     * Nobody is paid by it: every bettor then claims their stake back.
+     */
     String refundExpired(BetContract contract, long chainBetId);
+
+    /** Sends claim from the wallet (which pays the gas) and waits until it is mined. */
+    TransactionReceipt claim(Wallet wallet, BetContract contract, long chainBetId);
+
+    /** What claim would pay this address now: 0 if nothing (not settled, lost, or already claimed). */
+    BigInteger claimable(BetContract contract, long chainBetId, String address);
+
+    /** Whether this address has already claimed on this bet. */
+    boolean hasClaimed(BetContract contract, long chainBetId, String address);
 
     /** Address of the internal account, which receives the remainder of a pool / the pool of an unwon bet. */
     String internalAccountAddress();
@@ -64,18 +83,11 @@ public interface IBetContractService {
     ChainBet getBet(BetContract contract, long chainBetId);
 
     /**
-     * @param internalPayout wei the contract sent to the internal account in this transaction (0 if none)
-     * @param payouts        what each winner was paid, in the order the contract paid them
+     * @param internalPayout tokens the contract sent to the internal account in this transaction (0 if none)
+     * @param payoutEach     what each winner can claim (0 when nobody bet on the winner)
+     * @param winners        number of addresses that bet on the winner
      */
-    record ResolvedBet(TransactionReceipt receipt, BigInteger internalPayout, List<WinnerPayout> payouts) {
-    }
-
-    /**
-     * @param to     the winner's address, lowercase
-     * @param amount wei the contract tried to send
-     * @param paid   false if the transfer failed and the amount is kept in the contract for the winner to withdraw
-     */
-    record WinnerPayout(String to, BigInteger amount, boolean paid) {
+    record ResolvedBet(TransactionReceipt receipt, BigInteger internalPayout, BigInteger payoutEach, BigInteger winners) {
     }
 
     record CreatedBet(long chainBetId, String txHash) {
@@ -84,8 +96,9 @@ public interface IBetContractService {
     /**
      * @param optionNames names of the options, the first one is option A
      * @param counts      counts.get(i) = number of wallets that bet on option i (same order as optionNames)
+     * @param payoutEach  what each winner can claim, 0 until resolved
      */
     record ChainBet(String bookie, List<String> optionNames, BigInteger stake, BigInteger closeTime,
-                    ChainStatus status, ChainOption winner, List<BigInteger> counts) {
+                    ChainStatus status, ChainOption winner, List<BigInteger> counts, BigInteger payoutEach) {
     }
 }

@@ -19,6 +19,7 @@ import com.dinomic.blockbet.services.IBetContractService.ChainOption;
 import com.dinomic.blockbet.services.IBetContractService.ChainStatus;
 import com.dinomic.blockbet.services.IBetService;
 import com.dinomic.blockbet.services.IBettingLogService;
+import com.dinomic.blockbet.services.ITokenService;
 import org.junit.jupiter.api.Test;
 import org.web3j.protocol.core.methods.response.TransactionReceipt;
 import org.web3j.utils.Numeric;
@@ -49,6 +50,8 @@ class BetStakeReceiptTest {
         service.betService = mock(IBetService.class);
         service.bettingLogService = mock(IBettingLogService.class);
         service.receiptRepo = mock(IBBTransactionReceiptRepo.class);
+        service.tokenService = mock(ITokenService.class);
+        when(service.tokenService.balanceOf(WALLET)).thenReturn(STAKE);
 
         Account account = mock(Account.class);
         when(account.getAccountId()).thenReturn(5L);
@@ -69,7 +72,7 @@ class BetStakeReceiptTest {
 
         when(service.betContractService.getBet(contract, 3L)).thenReturn(new ChainBet("0xbookie",
             List.of("Arsenal", "MU"), STAKE, BigInteger.TEN, ChainStatus.OPEN, ChainOption.NONE,
-            List.of(BigInteger.ZERO, BigInteger.ZERO)));
+            List.of(BigInteger.ZERO, BigInteger.ZERO), BigInteger.ZERO));
         when(service.betService.toContractOption(BetOption.B)).thenReturn(ChainOption.B);
 
         TransactionReceipt mined = new TransactionReceipt();

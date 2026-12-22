@@ -24,6 +24,11 @@ class BetModel {
       closeTime: _date(json['closeTime']),
       winner: json['winner'] as String?,
       createdAt: _date(json['createdAt']),
+      payoutEach: _bigInt(json['payoutEach']),
+      myWalletAddress: _text(json['myWalletAddress']),
+      myOption: _text(json['myOption']),
+      claimable: _bigInt(json['claimable']),
+      claimed: json['claimed'] == true,
     );
   }
 
@@ -62,6 +67,7 @@ class BetModel {
           'BET_RESOLVED' => BettingAction.resolved,
           'BET_REFUNDED' => BettingAction.refunded,
           'BET_CAUTION_FLAGGED' => BettingAction.cautionFlagged,
+          'BET_CLAIMED' => BettingAction.claimed,
           _ => BettingAction.unknown,
         },
         walletAddress: _text(json['walletAddress']),

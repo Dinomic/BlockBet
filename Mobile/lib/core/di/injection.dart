@@ -120,9 +120,16 @@ Future<void> configureDependencies() async {
   sl.registerLazySingleton(() => PlaceBet(sl()));
   sl.registerLazySingleton(() => CreateBet(sl()));
   sl.registerLazySingleton(() => ResolveBet(sl()));
+  sl.registerLazySingleton(() => ClaimBet(sl()));
   sl.registerFactory(() => BetsBloc(getBets: sl()));
   sl.registerFactoryParam<BetDetailBloc, int, void>(
-    (betId, _) => BetDetailBloc(betId: betId, getBet: sl(), placeBet: sl(), resolveBet: sl()),
+    (betId, _) => BetDetailBloc(
+      betId: betId,
+      getBet: sl(),
+      placeBet: sl(),
+      resolveBet: sl(),
+      claimBet: sl(),
+    ),
   );
   sl.registerFactory(() => CreateBetBloc(createBet: sl()));
 

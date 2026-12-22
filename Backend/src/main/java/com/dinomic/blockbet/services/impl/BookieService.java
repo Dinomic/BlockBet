@@ -6,7 +6,6 @@ import blockbet.openapi.model.CreateMultipleOptionSimplePoolBetRequest;
 import blockbet.openapi.model.ResolveMultipleOptionSimplePoolBetRequest;
 import blockbet.openapi.model.TxHashResponse;
 import com.dinomic.blockbet.daos.Account;
-import com.dinomic.blockbet.daos.BBTransactionReceipt;
 import com.dinomic.blockbet.daos.Bet;
 import com.dinomic.blockbet.daos.BetContract;
 import com.dinomic.blockbet.daos.Wallet;
@@ -33,7 +32,6 @@ import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -161,43 +159,27 @@ public class BookieService implements IBookieService {
         TransactionReceipt receipt = resolved.receipt();
         bet.setCaution(false);
 
-        // The contract paid every winner and the internal account inside this transaction: keep a receipt for
-        // each payment (same tx hash, told apart by the receiving address).
-        List<BBTransactionReceipt> payoutReceipts = new ArrayList<>();
-        for (IBetContractService.WinnerPayout payout : resolved.payouts()) {
-            payoutReceipts.add(payoutReceipt(TransactionType.BET_PAYOUT, bet, receipt, payout.to(), payout.amount(),
-                payout.paid()));
-        }
-        // The division remainder / the pool of a bet nobody won.
+        // Winners are not paid here: each one claims later (BET_PAYOUT receipts are written by the claim). Only the
+        // division remainder / the pool of a bet nobody won went to the internal account in this transaction.
         if (resolved.internalPayout().signum() > 0) {
-            payoutReceipts.add(payoutReceipt(TransactionType.BET_INTERNAL_PAYOUT, bet, receipt,
-                betContractService.internalAccountAddress(), resolved.internalPayout(), true));
-        }
-        try {
-            receiptRepo.saveAllAndFlush(payoutReceipts);
-        } catch (RuntimeException e) {
-            log.error("Bet {} resolved in tx {} paid {} winners and {} wei to the internal account but the receipts could not be saved",
-                bet.getBetId(), receipt.getTransactionHash(), resolved.payouts().size(), resolved.internalPayout(), e);
-            throw e;
+            try {
+                receiptRepo.saveAndFlush(betService.newReceipt(TransactionType.BET_INTERNAL_PAYOUT, receipt,
+                    bet.getContract().getAddress(), betContractService.internalAccountAddress(),
+                    resolved.internalPayout(), true));
+            } catch (RuntimeException e) {
+                log.error("Bet {} resolved in tx {} sent {} to the internal account but the receipt could not be saved",
+                    bet.getBetId(), receipt.getTransactionHash(), resolved.internalPayout(), e);
+                throw e;
+            }
         }
 
         bettingLogService.record(BettingAction.BET_RESOLVED, bet.getBetId(), account.getAccountId(),
             bookieWallet.getAddress(), request.getWinner(), null, receipt.getTransactionHash(),
-            "winners=" + resolved.payouts().size() + "; internalPayoutWei=" + resolved.internalPayout());
+            "winners=" + resolved.winners() + "; payoutEach=" + resolved.payoutEach()
+                + "; internalPayout=" + resolved.internalPayout());
 
         TxHashResponse response = new TxHashResponse();
         response.setTxHash(receipt.getTransactionHash());
         return response;
-    }
-
-    /**
-     * A payment the contract made inside the resolve transaction. The gas columns are those of the whole
-     * transaction (the bookie paid it), the same for every receipt of it.
-     *
-     * @param success false for a winner whose transfer failed and whose amount stayed in the contract
-     */
-    private BBTransactionReceipt payoutReceipt(TransactionType type, Bet bet, TransactionReceipt receipt, String to,
-                                               BigInteger amount, boolean success) {
-        return betService.newReceipt(type, receipt, bet.getContract().getAddress(), to, amount, success);
     }
 }

@@ -1,15 +1,16 @@
 package com.dinomic.blockbet.services.impl;
 
-import com.dinomic.blockbet.services.IBetContractService.WinnerPayout;
+import com.dinomic.blockbet.services.IBetContractService.ResolvedBet;
 import org.junit.jupiter.api.Test;
 import org.web3j.abi.EventEncoder;
 import org.web3j.abi.FunctionEncoder;
 import org.web3j.abi.TypeReference;
 import org.web3j.abi.datatypes.Address;
-import org.web3j.abi.datatypes.Bool;
 import org.web3j.abi.datatypes.Event;
 import org.web3j.abi.datatypes.generated.Uint256;
+import org.web3j.abi.datatypes.generated.Uint8;
 import org.web3j.protocol.core.methods.response.Log;
+import org.web3j.protocol.core.methods.response.TransactionReceipt;
 import org.web3j.utils.Numeric;
 
 import java.math.BigInteger;
@@ -17,59 +18,86 @@ import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The Payout event of BlockBetSimplePool.sol, as BetContractService reads it from a resolve receipt. */
+/** The InternalPayout and BetResolved events of BlockBetSimplePool.sol, as BetContractService reads a resolve receipt. */
 class PayoutEventParsingTest {
     private static final String CONTRACT = "0x1111111111111111111111111111111111111111";
-    private static final String WINNER_A = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    private static final String WINNER_B = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    private static final String INTERNAL = "0x9999999999999999999999999999999999999999";
 
-    private static final Event PAYOUT = new Event("Payout", Arrays.asList(
+    private static final Event BET_RESOLVED = new Event("BetResolved", Arrays.asList(
+        new TypeReference<Uint256>(true) {
+        },
+        new TypeReference<Uint8>() {
+        },
+        new TypeReference<Uint256>() {
+        },
+        new TypeReference<Uint256>() {
+        }));
+
+    private static final Event INTERNAL_PAYOUT = new Event("InternalPayout", Arrays.asList(
         new TypeReference<Uint256>(true) {
         },
         new TypeReference<Address>(true) {
         },
         new TypeReference<Uint256>() {
-        },
-        new TypeReference<Bool>() {
         }));
 
-    private static Log payoutLog(String contract, String eventTopic, String to, long amount, boolean paid) {
+    private static String betIdTopic() {
+        return Numeric.toHexStringWithPrefixZeroPadded(BigInteger.ONE, 64);
+    }
+
+    private static Log resolvedLog(String contract, int winner, long payoutEach, long winners) {
         Log log = new Log();
         log.setAddress(contract);
-        log.setTopics(List.of(
-            eventTopic,
-            Numeric.toHexStringWithPrefixZeroPadded(BigInteger.ONE, 64),
-            Numeric.toHexStringWithPrefixZeroPadded(Numeric.toBigInt(to), 64)));
-        log.setData("0x" + FunctionEncoder.encodeConstructor(
-            List.of(new Uint256(BigInteger.valueOf(amount)), new Bool(paid))));
+        log.setTopics(List.of(EventEncoder.encode(BET_RESOLVED), betIdTopic()));
+        log.setData("0x" + FunctionEncoder.encodeConstructor(List.of(new Uint8(winner),
+            new Uint256(BigInteger.valueOf(payoutEach)), new Uint256(BigInteger.valueOf(winners)))));
         return log;
     }
 
-    @Test
-    void readsOnePayoutPerWinnerInOrder() {
-        String topic = EventEncoder.encode(PAYOUT);
+    private static Log internalLog(String contract, long amount) {
+        Log log = new Log();
+        log.setAddress(contract);
+        log.setTopics(List.of(EventEncoder.encode(INTERNAL_PAYOUT), betIdTopic(),
+            Numeric.toHexStringWithPrefixZeroPadded(Numeric.toBigInt(INTERNAL), 64)));
+        log.setData(Numeric.toHexStringWithPrefixZeroPadded(BigInteger.valueOf(amount), 64));
+        return log;
+    }
 
-        List<WinnerPayout> payouts = BetContractService.parsePayouts(List.of(
-            payoutLog(CONTRACT, topic, WINNER_A, 23, true),
-            payoutLog(CONTRACT, topic, WINNER_B, 23, false)), CONTRACT);
-
-        assertEquals(2, payouts.size());
-        assertEquals(WINNER_A, payouts.get(0).to());
-        assertEquals(BigInteger.valueOf(23), payouts.get(0).amount());
-        assertTrue(payouts.get(0).paid());
-        assertEquals(WINNER_B, payouts.get(1).to());
-        assertFalse(payouts.get(1).paid());
+    private static TransactionReceipt receipt(Log... logs) {
+        TransactionReceipt receipt = new TransactionReceipt();
+        receipt.setLogs(List.of(logs));
+        return receipt;
     }
 
     @Test
-    void ignoresEventsOfOtherContractsAndOtherEvents() {
-        String topic = EventEncoder.encode(PAYOUT);
-        Log otherContract = payoutLog("0x2222222222222222222222222222222222222222", topic, WINNER_A, 23, true);
-        Log otherEvent = payoutLog(CONTRACT, "0x" + "ab".repeat(32), WINNER_A, 23, true);
+    void readsWhatEachWinnerCanClaimAndTheRemainder() {
+        // 7 bettors x 10 = 70, 3 winners: 23 each, 1 left for the internal account
+        ResolvedBet resolved = BetContractService.parseResolved(
+            receipt(internalLog(CONTRACT, 1), resolvedLog(CONTRACT, 2, 23, 3)), CONTRACT);
 
-        assertTrue(BetContractService.parsePayouts(List.of(otherContract, otherEvent), CONTRACT).isEmpty());
+        assertEquals(BigInteger.valueOf(23), resolved.payoutEach());
+        assertEquals(BigInteger.valueOf(3), resolved.winners());
+        assertEquals(BigInteger.ONE, resolved.internalPayout());
+    }
+
+    @Test
+    void nobodyWonMeansTheWholePoolGoesToTheInternalAccount() {
+        ResolvedBet resolved = BetContractService.parseResolved(
+            receipt(internalLog(CONTRACT, 70), resolvedLog(CONTRACT, 1, 0, 0)), CONTRACT);
+
+        assertEquals(BigInteger.ZERO, resolved.payoutEach());
+        assertEquals(BigInteger.ZERO, resolved.winners());
+        assertEquals(BigInteger.valueOf(70), resolved.internalPayout());
+    }
+
+    @Test
+    void ignoresEventsOfOtherContracts() {
+        String other = "0x2222222222222222222222222222222222222222";
+        ResolvedBet resolved = BetContractService.parseResolved(
+            receipt(internalLog(other, 5), resolvedLog(other, 1, 9, 1)), CONTRACT);
+
+        assertEquals(BigInteger.ZERO, resolved.payoutEach());
+        assertEquals(BigInteger.ZERO, resolved.internalPayout());
     }
 }

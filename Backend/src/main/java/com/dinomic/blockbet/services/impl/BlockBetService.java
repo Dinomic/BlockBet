@@ -6,6 +6,7 @@ import com.dinomic.blockbet.config.BlockchainProperties;
 import com.dinomic.blockbet.daos.Account;
 import com.dinomic.blockbet.daos.BBTransactionReceipt;
 import com.dinomic.blockbet.daos.Bet;
+import com.dinomic.blockbet.repositories.IBetParticipantRepo;
 import com.dinomic.blockbet.repositories.IBetRepo;
 import com.dinomic.blockbet.services.IBetContractService;
 import com.dinomic.blockbet.services.IBetService;
@@ -77,6 +78,9 @@ public class BlockBetService implements IBlockBetService {
 
     @Autowired
     IBetService betService;
+
+    @Autowired
+    IBetParticipantRepo participantRepo;
 
     private static final int MAX_BETS_PAGE_SIZE = 50;
 
@@ -291,9 +295,18 @@ public class BlockBetService implements IBlockBetService {
 
     @Override
     @Transactional(readOnly = true)
-    public BetResponse handleBetsBetIdGetRequest(BigInteger betId) {
+    public BetResponse handleBetsBetIdGetRequest(Account account, BigInteger betId) {
         Bet bet = betService.findBet(betId);
-        return toBetResponse(bet);
+        BetResponse response = toBetResponse(bet);
+        // The caller's own part: only here, not in the list, to keep the list to two chain reads per bet.
+        participantRepo.findByBetAndAccount(bet, account).ifPresent(participant -> {
+            String address = participant.getWalletAddress();
+            response.setMyWalletAddress(address);
+            response.setMyOption(BetOption.fromValue(participant.getOption()));
+            response.setClaimed(betContractService.hasClaimed(bet.getContract(), bet.getChainBetId(), address));
+            response.setClaimable(betContractService.claimable(bet.getContract(), bet.getChainBetId(), address));
+        });
+        return response;
     }
 
     @Override
@@ -344,6 +357,7 @@ public class BlockBetService implements IBlockBetService {
         response.setOptions(options);
         response.setStake(chain.stake());
         response.setPool(chain.stake().multiply(bettors));
+        response.setPayoutEach(chain.payoutEach());
         response.setCloseTime(OffsetDateTime.ofInstant(Instant.ofEpochSecond(chain.closeTime().longValueExact()), ZoneOffset.UTC));
         response.setStatus(switch (chain.status()) {
             case OPEN -> BetStatus.OPEN;
@@ -355,6 +369,7 @@ public class BlockBetService implements IBlockBetService {
         if (chain.status() == IBetContractService.ChainStatus.RESOLVED) {
             // the contract numbers the options from 1 (A), 0 means no winner
             response.setWinner(BetOption.values()[chain.winner().toChain() - 1]);
-        }        return response;
+        }
+        return response;
     }
 }

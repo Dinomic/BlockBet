@@ -13,6 +13,7 @@ abstract class BetRemoteDataSource {
   Future<String> placeBet({required int betId, required String fromAddress, required String option});
   Future<int> createBet(NewBet bet);
   Future<String> resolveBet({required int betId, required String winner});
+  Future<String> claim(int betId);
 }
 
 class BetRemoteDataSourceImpl implements BetRemoteDataSource {
@@ -75,6 +76,15 @@ class BetRemoteDataSourceImpl implements BetRemoteDataSource {
         final response = await _client.dio.put<dynamic>(
           '/bookie/bets/$_kind/$betId/result',
           data: {'winner': winner},
+          options: _writeOptions,
+        );
+        return (response.data as Map)['txHash'] as String;
+      });
+
+  @override
+  Future<String> claim(int betId) => _call(() async {
+        final response = await _client.dio.post<dynamic>(
+          '/bettor/bets/$_kind/$betId/claim',
           options: _writeOptions,
         );
         return (response.data as Map)['txHash'] as String;

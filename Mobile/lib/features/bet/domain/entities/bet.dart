@@ -48,6 +48,11 @@ class Bet extends Equatable {
     this.closeTime,
     this.winner,
     this.createdAt,
+    this.payoutEach,
+    this.myWalletAddress,
+    this.myOption,
+    this.claimable,
+    this.claimed = false,
   });
 
   final int id;
@@ -59,11 +64,26 @@ class Bet extends Equatable {
   final String bookieAddress;
   final List<BetOption> options;
 
-  /// Wei each bettor sends to bet.
+  /// Tokens (smallest unit) each bettor pays to bet.
   final BigInt stake;
 
-  /// Wei staked in total.
+  /// Tokens staked in total.
   final BigInt pool;
+
+  /// What each winner can claim once resolved (null or 0 before, or when nobody won).
+  final BigInt? payoutEach;
+
+  /// The signed-in account's wallet that bet on this bet (only filled by the bet detail).
+  final String? myWalletAddress;
+
+  /// The letter the signed-in account bet on (only filled by the bet detail).
+  final String? myOption;
+
+  /// What the signed-in account can claim now: winnings, or the stake of a refunded bet. 0 / null = nothing.
+  final BigInt? claimable;
+
+  /// True once the signed-in account has claimed on this bet.
+  final bool claimed;
   final BetStatus status;
   final DateTime? closeTime;
 
@@ -86,10 +106,16 @@ class Bet extends Equatable {
   /// True when [addresses] (the signed-in account's wallets, lower-case) hold the bookie wallet.
   bool isCreatedBy(Set<String> addresses) => addresses.contains(bookieAddress.toLowerCase());
 
+  /// The signed-in account bet on this bet.
+  bool get hasMyBet => myOption != null;
+
+  /// There is something to claim now (winnings, or a refunded stake).
+  bool get canClaim => (claimable ?? BigInt.zero) > BigInt.zero;
+
   @override
   List<Object?> get props => [
         id, title, description, imageUrl, bookieAddress, options, stake, pool, status, closeTime, winner,
-        createdAt,
+        createdAt, payoutEach, myWalletAddress, myOption, claimable, claimed,
       ];
 }
 

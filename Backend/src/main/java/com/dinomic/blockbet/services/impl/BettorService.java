@@ -23,6 +23,7 @@ import com.dinomic.blockbet.enums.BettingAction;
 import com.dinomic.blockbet.services.IBetService;
 import com.dinomic.blockbet.services.IBettingLogService;
 import com.dinomic.blockbet.services.IBettorService;
+import com.dinomic.blockbet.services.ITokenService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,8 +35,9 @@ import java.math.BigInteger;
 import java.time.ZoneId;
 
 /**
- * The bettor side of the bets: place a bet. The write goes to the chain first and is mined before the request
- * returns; the wallet row is locked for the whole request (as in {@link BlockBetService}).
+ * The bettor side of the bets: place a bet, claim winnings or a refund. Writes go to the chain first and are mined
+ * before the request returns; the wallet row is locked for the whole request (as in {@link BlockBetService}).
+ * The bettor's wallet sends every transaction itself and pays its gas.
  */
 @Service
 public class BettorService implements IBettorService {
@@ -60,6 +62,9 @@ public class BettorService implements IBettorService {
 
     @Autowired
     IBettingLogService bettingLogService;
+
+    @Autowired
+    ITokenService tokenService;
 
     @Override
     @Transactional
@@ -88,6 +93,12 @@ public class BettorService implements IBettorService {
         if (option.ordinal() >= chainBet.optionNames().size()) {
             throw new BlockBetException(BlockBetError.INVALID_REQUEST,
                 "This bet only has the options A to " + BetOption.values()[chainBet.optionNames().size() - 1]);
+        }
+        BigInteger tokens = tokenService.balanceOf(wallet.getAddress());
+        if (tokens.compareTo(chainBet.stake()) < 0) {
+            throw new BlockBetException(BlockBetError.INSUFFICIENT_BALANCE,
+                "Not enough tokens for the stake: it needs " + tokenService.toDisplay(chainBet.stake())
+                    + " and the wallet has " + tokenService.toDisplay(tokens));
         }
 
         TransactionReceipt placeReceipt = betContractService.placeBet(wallet, bet.getContract(), bet.getChainBetId(),
@@ -120,6 +131,54 @@ public class BettorService implements IBettorService {
 
         bettingLogService.record(BettingAction.BET_PLACED, bet.getBetId(), lockedAccount.getAccountId(),
             wallet.getAddress(), option, chainBet.stake(), txHash, null);
+
+        TxHashResponse response = new TxHashResponse();
+        response.setTxHash(txHash);
+        return response;
+    }
+
+    @Override
+    @Transactional
+    public TxHashResponse handleBettorBetsMultipleOptionSimplePoolBetIdClaimPostRequest(Account account, BigInteger betId) {
+        // Same lock as placing: one request at a time per account.
+        Account lockedAccount = accountRepo.findByIdForUpdate(account.getAccountId()).orElseThrow(() ->
+            new BlockBetException(BlockBetError.UNAUTHORIZED, "Account not found"));
+
+        Bet bet = betService.findBet(betId, BetContractType.MULTIPLE_OPTION_SIMPLE_POOL);
+        BetParticipant participant = participantRepo.findByBetAndAccount(bet, lockedAccount).orElseThrow(() ->
+            new BlockBetException(BlockBetError.BET_REJECTED, "You did not bet on this bet"));
+        // The contract pays the address that bet, so the claim must come from that wallet.
+        Wallet wallet = betService.lockOwnWallet(lockedAccount, participant.getWalletAddress());
+
+        IBetContractService.ChainBet chainBet = betContractService.getBet(bet.getContract(), bet.getChainBetId());
+        boolean refund = chainBet.status() == IBetContractService.ChainStatus.REFUNDED;
+        if (!refund && chainBet.status() != IBetContractService.ChainStatus.RESOLVED) {
+            throw new BlockBetException(BlockBetError.BET_REJECTED, "This bet has no result yet");
+        }
+        if (betContractService.hasClaimed(bet.getContract(), bet.getChainBetId(), wallet.getAddress())) {
+            throw new BlockBetException(BlockBetError.BET_REJECTED, "You have already claimed on this bet");
+        }
+        BigInteger amount = betContractService.claimable(bet.getContract(), bet.getChainBetId(), wallet.getAddress());
+        if (amount.signum() == 0) {
+            throw new BlockBetException(BlockBetError.BET_REJECTED, "Your option did not win, there is nothing to claim");
+        }
+
+        TransactionReceipt claimReceipt = betContractService.claim(wallet, bet.getContract(), bet.getChainBetId());
+        String txHash = claimReceipt.getTransactionHash();
+
+        try {
+            receiptRepo.saveAndFlush(betService.newReceipt(
+                refund ? TransactionType.BET_REFUND : TransactionType.BET_PAYOUT, claimReceipt,
+                bet.getContract().getAddress(), wallet.getAddress(), amount, true));
+        } catch (RuntimeException e) {
+            log.error("Wallet {} claimed {} on bet {} (tx {}) but the receipt could not be saved",
+                wallet.getAddress(), amount, bet.getBetId(), txHash, e);
+            throw e;
+        }
+
+        bettingLogService.record(BettingAction.BET_CLAIMED, bet.getBetId(), lockedAccount.getAccountId(),
+            wallet.getAddress(), BetOption.fromValue(participant.getOption()), amount, txHash,
+            refund ? "refund" : "winnings");
 
         TxHashResponse response = new TxHashResponse();
         response.setTxHash(txHash);

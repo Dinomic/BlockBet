@@ -186,6 +186,20 @@ class _ActionArea extends StatelessWidget {
   Widget build(BuildContext context) {
     switch (bet.status) {
       case BetStatus.open:
+        if (auth.isBettor && bet.hasMyBet && state.doneCount == 0) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _OptionsList(bet: bet, myOption: bet.myOption),
+              const SizedBox(height: 16),
+              const _Notice(
+                icon: Icons.check_circle_outline_rounded,
+                title: 'You have bet on this bet',
+                body: 'You can bet only once on each bet. If your option wins, claim your share here once the bookie picks the result.',
+              ),
+            ],
+          );
+        }
         if (auth.isBettor) return _PlaceBetSection(bet: bet, state: state, wallets: wallets);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -208,7 +222,7 @@ class _ActionArea extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _OptionsList(bet: bet),
+            _OptionsList(bet: bet, myOption: bet.myOption),
             const SizedBox(height: 16),
             _Notice(
               icon: bet.status == BetStatus.caution ? Icons.warning_amber_rounded : Icons.hourglass_bottom_rounded,
@@ -224,29 +238,40 @@ class _ActionArea extends StatelessWidget {
         );
       case BetStatus.resolved:
         final winner = bet.winningOption;
+        final each = bet.payoutEach ?? BigInt.zero;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _OptionsList(bet: bet),
+            _OptionsList(bet: bet, myOption: bet.myOption),
             const SizedBox(height: 16),
             _Notice(
               icon: Icons.emoji_events_outlined,
               title: winner == null ? 'Result in' : 'Winner: ${winner.letter} · ${winner.name}',
-              body: 'The pool was split equally between the bettors of the winning option.',
+              body: each > BigInt.zero
+                  ? 'The pool is split equally: each winner claims ${Wallet.formatWei(each)} tokens.'
+                  : 'Nobody bet on the winning option, so the pool went to BlockBet.',
             ),
+            if (bet.hasMyBet) ...[
+              const SizedBox(height: 16),
+              _ClaimSection(bet: bet, state: state, wallets: wallets),
+            ],
           ],
         );
       case BetStatus.refunded:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _OptionsList(bet: bet),
+            _OptionsList(bet: bet, myOption: bet.myOption),
             const SizedBox(height: 16),
             const _Notice(
               icon: Icons.undo_rounded,
               title: 'Refunded',
-              body: 'The BlockBet team gave every bettor their stake back.',
+              body: 'The bookie did not pick a result in time. Every bettor can claim their stake back.',
             ),
+            if (bet.hasMyBet) ...[
+              const SizedBox(height: 16),
+              _ClaimSection(bet: bet, state: state, wallets: wallets),
+            ],
           ],
         );
       case BetStatus.unknown:
@@ -298,10 +323,11 @@ class _Notice extends StatelessWidget {
   }
 }
 
-/// Read-only list of the options with how many wallets bet on each.
+/// Read-only list of the options with how many wallets bet on each; [myOption] marks the account's pick.
 class _OptionsList extends StatelessWidget {
-  const _OptionsList({required this.bet});
+  const _OptionsList({required this.bet, this.myOption});
   final Bet bet;
+  final String? myOption;
 
   @override
   Widget build(BuildContext context) {
@@ -309,9 +335,90 @@ class _OptionsList extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final o in bet.options) ...[
-          _OptionTile(option: o, isWinner: bet.winner == o.letter),
+          _OptionTile(option: o, isWinner: bet.winner == o.letter, selected: myOption == o.letter),
           const SizedBox(height: 8),
         ],
+      ],
+    );
+  }
+}
+
+/// Bettor of a settled bet: take the winnings, or the stake back. The wallet that bet sends it and pays the fee.
+class _ClaimSection extends StatelessWidget {
+  const _ClaimSection({required this.bet, required this.state, required this.wallets});
+  final Bet bet;
+  final BetDetailState state;
+  final List<Wallet> wallets;
+
+  Future<void> _submit(BuildContext context, String amount, bool refund) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => _ConfirmDialog(
+        title: refund ? 'Claim your refund' : 'Claim your winnings',
+        confirmLabel: 'Claim',
+        rows: [
+          ('Amount', amount),
+          ('Paid to', bet.myWalletAddress ?? ''),
+        ],
+        note: 'Your wallet sends this transaction, so it pays a small network fee in ETH.',
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    context.read<BetDetailBloc>().add(const BetClaimed());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final refund = bet.status == BetStatus.refunded;
+    final pick = bet.options.where((o) => o.letter == bet.myOption).firstOrNull;
+    final pickText = pick == null ? bet.myOption ?? '' : '${pick.letter} · ${pick.name}';
+
+    if (bet.claimed) {
+      return _Notice(
+        icon: Icons.savings_outlined,
+        title: refund ? 'Refund claimed' : 'Winnings claimed',
+        body: refund
+            ? 'Your stake is back in your wallet.'
+            : 'Your share of the pool is in your wallet. Your pick: $pickText.',
+      );
+    }
+    if (!bet.canClaim) {
+      return _Notice(
+        icon: Icons.sentiment_dissatisfied_outlined,
+        title: 'Your pick did not win',
+        body: 'You bet on $pickText. There is nothing to claim on this bet.',
+      );
+    }
+
+    final amount = '${Wallet.formatWei(bet.claimable!, maxDecimals: 18)} tokens';
+    final wallet = wallets.where((w) => w.address.toLowerCase() == bet.myWalletAddress?.toLowerCase()).firstOrNull;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Notice(
+          icon: refund ? Icons.undo_rounded : Icons.emoji_events_rounded,
+          title: refund ? 'Your stake can be claimed' : 'You won!',
+          body: refund
+              ? 'Claim $amount back to wallet ${Wallet.shortenAddress(bet.myWalletAddress ?? '')}.'
+              : 'You bet on $pickText. Claim $amount to wallet ${Wallet.shortenAddress(bet.myWalletAddress ?? '')}.',
+        ),
+        if (wallet != null && wallet.hasNoGas) ...[
+          const SizedBox(height: 8),
+          Text('This wallet has no ETH to pay the network fee.',
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
+        ],
+        if (state.actionError != null) ...[
+          const SizedBox(height: 16),
+          ErrorBanner(title: "Couldn't claim", message: state.actionError!),
+        ],
+        const SizedBox(height: 16),
+        PrimaryButton(
+          label: refund ? 'Claim refund · $amount' : 'Claim · $amount',
+          loadingLabel: 'Claiming…',
+          isLoading: state.isActing,
+          onPressed: () => _submit(context, amount, refund),
+        ),
       ],
     );
   }
@@ -418,7 +525,8 @@ class _PlaceBetSectionState extends State<_PlaceBetSection> {
           ('Stake', '${Wallet.formatWei(widget.bet.stake, maxDecimals: 18)} tokens'),
           ('Paid from', wallet.address),
         ],
-        note: 'The stake leaves your wallet now. You can bet only once on each bet.',
+        note: 'The stake leaves your wallet now. You can bet only once on each bet. Your wallet pays the network '
+            'fee in ETH; its first bet also sends a one-time approval so the bet contract can take stakes.',
       ),
     );
     if (ok != true || !mounted) return;
@@ -444,7 +552,7 @@ class _PlaceBetSectionState extends State<_PlaceBetSection> {
           const _Notice(
             icon: Icons.check_circle_outline_rounded,
             title: 'Your bet is placed',
-            body: 'You can bet only once on each bet. Winnings are paid to your wallet when the bookie picks the result.',
+            body: 'You can bet only once on each bet. If your option wins, claim your share here once the bookie picks the result.',
           ),
         ],
       );
@@ -496,6 +604,10 @@ class _PlaceBetSectionState extends State<_PlaceBetSection> {
             const SizedBox(height: 8),
             Text('This wallet has less than the stake (${Wallet.formatWei(bet.stake)} tokens).',
                 style: theme.textTheme.bodySmall?.copyWith(color: scheme.error)),
+          ] else if (wallet != null && wallet.hasNoGas) ...[
+            const SizedBox(height: 8),
+            Text('This wallet has no ETH to pay the network fee.',
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.error)),
           ],
         ],
         if (widget.state.actionError != null) ...[
@@ -539,7 +651,7 @@ class _ResolveSectionState extends State<_ResolveSection> {
           ('Winner', '${option.letter} · ${option.name}'),
           ('Pool', '${Wallet.formatWei(widget.bet.pool, maxDecimals: 18)} tokens'),
         ],
-        note: 'The pool is paid out to the winners right away. This can’t be undone.',
+        note: 'Each winner then claims their share of the pool. This can’t be undone.',
       ),
     );
     if (ok != true || !mounted) return;
@@ -579,7 +691,7 @@ class _ResolveSectionState extends State<_ResolveSection> {
           const _Notice(
             icon: Icons.warning_amber_rounded,
             title: 'This bet is overdue',
-            body: 'Pick the result now so the bettors can be paid.',
+            body: 'Pick the result now so the winners can claim.',
             isError: true,
           ),
         ],
@@ -590,7 +702,7 @@ class _ResolveSectionState extends State<_ResolveSection> {
         const SizedBox(height: 20),
         PrimaryButton(
           label: 'Confirm result',
-          loadingLabel: 'Paying out…',
+          loadingLabel: 'Saving result…',
           isLoading: busy,
           onPressed: _winner == null ? null : _submit,
         ),

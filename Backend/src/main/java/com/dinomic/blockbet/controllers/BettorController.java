@@ -12,7 +12,10 @@ import org.springframework.stereotype.Controller;
 
 import java.math.BigInteger;
 
-/** Bettor endpoints (/bettor/**, role BETTOR): place a bet; read the caller's betting log (/bettor/betting-logs). */
+/**
+ * Bettor endpoints (/bettor/**, role BETTOR): place a bet; claim winnings or a refund; read the caller's betting
+ * log (/bettor/betting-logs).
+ */
 @Controller
 public class BettorController implements BettorApi {
 
@@ -27,6 +30,12 @@ public class BettorController implements BettorApi {
         BigInteger betId, PlaceMultipleOptionSimplePoolBetRequest request) {
         return ResponseEntity.ok(bettorService.handleBettorBetsMultipleOptionSimplePoolBetIdPlacePostRequest(
             blockBetUtil.getAccountFromRequest(), betId, request));
+    }
+
+    @Override
+    public ResponseEntity<TxHashResponse> bettorBetsMultipleOptionSimplePoolBetIdClaimPost(BigInteger betId) {
+        return ResponseEntity.ok(bettorService.handleBettorBetsMultipleOptionSimplePoolBetIdClaimPostRequest(
+            blockBetUtil.getAccountFromRequest(), betId));
     }
 
     @Override
