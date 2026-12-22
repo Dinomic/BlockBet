@@ -23,3 +23,51 @@ paths:
             application/json:
               schema:
                 $ref: 'blockbetApi.yaml#/components/schemas/TxHashResponse'
+
+  /internal/accounts/bookie:
+    post:
+      summary: (internal team) grant the BOOKIE role to a bettor account
+      description: >
+        The account keeps its BETTOR role. The new role is in the account's access token after its next
+        refresh (at most 15 minutes) or login.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GrantBookieRequest'
+      responses:
+        '200':
+          description: OK, the account and all its roles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountRolesResponse'
+
+components:
+  schemas:
+    GrantBookieRequest:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          description: email of the account to make a bookie
+
+    AccountRolesResponse:
+      type: object
+      required:
+        - accountId
+        - email
+        - roles
+      properties:
+        accountId:
+          type: integer
+        email:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+          description: role names, e.g. ROLE_BETTOR, ROLE_BOOKIE

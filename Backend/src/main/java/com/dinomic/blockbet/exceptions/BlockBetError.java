@@ -12,7 +12,9 @@ public enum BlockBetError {
     FORBIDDEN(403),
     BET_NOT_FOUND(404),
     BET_REJECTED(409),
-    EMAIL_ALREADY_EXISTS(409);
+    EMAIL_ALREADY_EXISTS(409),
+    ACCOUNT_NOT_FOUND(404),
+    ROLE_ALREADY_GRANTED(409);
 
     final int code;
 

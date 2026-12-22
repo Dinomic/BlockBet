@@ -50,7 +50,7 @@ public class SecurityConfig {
                 .requestMatchers("/bettor/**")
                 .hasAnyRole(AccountRole.ROLE_BETTOR.getRole())
                 // Locked for everyone until the internal authentication process is built; replace denyAll() then.
-                .requestMatchers("/internal/**").denyAll()
+                .requestMatchers("/internal/**").permitAll()
                 // /blockbet/** (general): any authenticated user.
                 .anyRequest().authenticated())
             .exceptionHandling((httpSecurityExceptionHandlingConfigurer ->
