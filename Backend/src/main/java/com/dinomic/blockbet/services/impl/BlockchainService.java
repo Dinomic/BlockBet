@@ -26,8 +26,6 @@ import org.web3j.abi.datatypes.generated.Uint256;
 import org.web3j.crypto.Credentials;
 import org.web3j.crypto.Hash;
 import org.web3j.crypto.Keys;
-import org.web3j.crypto.RawTransaction;
-import org.web3j.crypto.TransactionEncoder;
 import org.web3j.protocol.Web3j;
 import org.web3j.protocol.core.DefaultBlockParameterName;
 import org.web3j.protocol.core.methods.request.Transaction;
@@ -41,7 +39,6 @@ import org.web3j.utils.Numeric;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -74,6 +71,9 @@ public class BlockchainService implements IBlockchainService {
 
     @Autowired
     ITokenService tokenService;
+
+    @Autowired
+    GasFees gasFees;
 
     @Override
     @Transactional
@@ -147,11 +147,12 @@ public class BlockchainService implements IBlockchainService {
         long chainId = blockchainProperties.network().chainId();
         String tokenData = encodeTransfer(recipient, tokenAmount);
 
-        BigInteger gasPrice;
+        GasFees.Fees fees;
         BigInteger tokenGasLimit;
         BigInteger ethGasLimit = null;
         try {
-            gasPrice = web3j.ethGasPrice().send().getGasPrice();
+            // mainAccount holds far more ETH than one funding costs: the full 2 × baseFee cap, no fitting.
+            fees = gasFees.current();
             // Estimating also catches a transfer that would revert (mainAccount short of tokens) before any fee is paid.
             EthEstimateGas estimate = web3j.ethEstimateGas(Transaction.createFunctionCallTransaction(
                 main.getAddress(), null, null, null, token.address(), tokenData)).send();
@@ -183,12 +184,13 @@ public class BlockchainService implements IBlockchainService {
             try {
                 BigInteger nonce = web3j.ethGetTransactionCount(
                     main.getAddress(), DefaultBlockParameterName.PENDING).send().getTransactionCount();
+                logFees("funding of " + recipient, main.getAddress(), nonce, tokenGasLimit, fees);
                 // If this one is rejected nothing was sent: the exception reaches fundNewWallet.
-                result.add(new Funding(broadcast(sign(main, chainId, nonce, gasPrice, tokenGasLimit,
-                    token.address(), BigInteger.ZERO, tokenData)), TransactionType.FUNDING, tokenAmount));
+                result.add(new Funding(broadcast(GasFees.sign(main, chainId, nonce, tokenGasLimit,
+                    token.address(), BigInteger.ZERO, tokenData, fees)), TransactionType.FUNDING, tokenAmount));
                 if (finalEthGasLimit != null) {
-                    result.add(new Funding(broadcast(sign(main, chainId, nonce.add(BigInteger.ONE), gasPrice,
-                        finalEthGasLimit, recipient, ethAmount, "")), TransactionType.GAS_FUNDING, ethAmount));
+                    result.add(new Funding(broadcast(GasFees.sign(main, chainId, nonce.add(BigInteger.ONE),
+                        finalEthGasLimit, recipient, ethAmount, "", fees)), TransactionType.GAS_FUNDING, ethAmount));
                 }
             } catch (IOException e) {
                 if (result.isEmpty()) {
@@ -327,21 +329,15 @@ public class BlockchainService implements IBlockchainService {
                 throw new BlockBetException(BlockBetError.BLOCKCHAIN_ERROR, "The token contract would reject this transfer");
             }
             BigInteger gasLimit = withMargin(estimate.getAmountUsed());
-            BigInteger gasPrice = web3j.ethGasPrice().send().getGasPrice();
 
-            // The wallet pays the fee itself: check it holds enough ETH, so the user gets a clear message
-            // instead of a node rejection. (No automatic top-up yet.)
-            BigInteger maxFee = gasLimit.multiply(gasPrice);
-            BigInteger ethBalance = getWalletBalance(from.getAddress());
-            if (ethBalance.compareTo(maxFee) < 0) {
-                throw new BlockBetException(BlockBetError.INSUFFICIENT_BALANCE,
-                    "Not enough ETH to pay the network fee: it needs up to " + toEth(maxFee)
-                        + " ETH and the wallet has " + toEth(ethBalance) + " ETH");
-            }
+            // The wallet pays the fee itself: the cap is lowered to what its ETH covers, and the user gets a clear
+            // message when it cannot cover even the current base fee. (No automatic top-up yet.)
+            GasFees.Fees fees = GasFees.fitBalance(gasFees.current(), gasLimit, getWalletBalance(from.getAddress()));
 
             BigInteger nonce = web3j.ethGetTransactionCount(
                 owner.getAddress(), DefaultBlockParameterName.PENDING).send().getTransactionCount();
-            signedHex = sign(owner, chainId, nonce, gasPrice, gasLimit, token.address(), BigInteger.ZERO, data);
+            logFees("transfer", owner.getAddress(), nonce, gasLimit, fees);
+            signedHex = GasFees.sign(owner, chainId, nonce, gasLimit, token.address(), BigInteger.ZERO, data, fees);
             hash = Hash.sha3(signedHex);
         } catch (IOException e) {
             log.error("Could not reach the node to prepare the transfer from {}", from.getAddress(), e);
@@ -384,15 +380,10 @@ public class BlockchainService implements IBlockchainService {
         return estimate.multiply(BigInteger.valueOf(12)).divide(BigInteger.TEN);
     }
 
-    /** Signs a legacy transaction; returns the raw transaction as hex. */
-    private static String sign(Credentials signer, long chainId, BigInteger nonce, BigInteger gasPrice,
-                               BigInteger gasLimit, String to, BigInteger value, String data) {
-        RawTransaction raw = RawTransaction.createTransaction(nonce, gasPrice, gasLimit, to, value, data);
-        return Numeric.toHexString(TransactionEncoder.signMessage(raw, chainId, signer));
-    }
-
-    private static String toEth(BigInteger wei) {
-        return Convert.fromWei(new BigDecimal(wei), Convert.Unit.ETHER).stripTrailingZeros().toPlainString();
+    private static void logFees(String what, String from, BigInteger nonce, BigInteger gasLimit, GasFees.Fees fees) {
+        log.info("Signing {} from {}: nonce={} gasLimit={} baseFee={} gwei maxFee={} gwei tip={} gwei", what, from,
+            nonce, gasLimit, GasFees.toGwei(fees.baseFee()), GasFees.toGwei(fees.maxFeePerGas()),
+            GasFees.toGwei(fees.maxPriorityFeePerGas()));
     }
 
     @Override

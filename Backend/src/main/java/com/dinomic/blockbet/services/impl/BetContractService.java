@@ -38,14 +38,11 @@ import org.web3j.protocol.core.methods.response.EthEstimateGas;
 import org.web3j.protocol.core.methods.response.EthSendTransaction;
 import org.web3j.protocol.core.methods.response.Log;
 import org.web3j.protocol.core.methods.response.TransactionReceipt;
-import org.web3j.tx.RawTransactionManager;
 import org.web3j.tx.response.PollingTransactionReceiptProcessor;
-import org.web3j.utils.Convert;
 import org.web3j.utils.Numeric;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -110,6 +107,9 @@ public class BetContractService implements IBetContractService, ApplicationRunne
 
     @Autowired
     MainAccountLock mainAccountLock;
+
+    @Autowired
+    GasFees gasFees;
 
     private final Map<BetContractType, BetContract> current = new ConcurrentHashMap<>();
 
@@ -392,8 +392,6 @@ public class BetContractService implements IBetContractService, ApplicationRunne
         String from = credentials.getAddress();
         BigInteger value = BigInteger.ZERO;
         try {
-            BigInteger gasPrice = web3j.ethGasPrice().send().getGasPrice();
-
             EthEstimateGas estimate = web3j.ethEstimateGas(new Transaction(
                 from, null, null, null, to.isEmpty() ? null : to, value, data)).send();
             if (estimate.hasError()) {
@@ -401,21 +399,13 @@ public class BetContractService implements IBetContractService, ApplicationRunne
             }
             BigInteger gasLimit = estimate.getAmountUsed().multiply(BigInteger.valueOf(12)).divide(BigInteger.TEN);
 
-            BigInteger needed = gasPrice.multiply(gasLimit);
+            // EIP-1559 with a 2 × baseFee cap, lowered to what the sender's ETH covers (wallets hold little).
             BigInteger balance = web3j.ethGetBalance(from, DefaultBlockParameterName.LATEST).send().getBalance();
-            if (balance.compareTo(needed) < 0) {
-                throw new BlockBetException(BlockBetError.INSUFFICIENT_BALANCE,
-                    "Not enough ETH to pay the network fee: it needs up to " + Convert.fromWei(
-                        new BigDecimal(needed), Convert.Unit.ETHER).stripTrailingZeros().toPlainString()
-                        + " ETH and the wallet has " + Convert.fromWei(new BigDecimal(balance), Convert.Unit.ETHER)
-                        .stripTrailingZeros().toPlainString() + " ETH");
-            }
+            GasFees.Fees fees = GasFees.fitBalance(gasFees.current(), gasLimit, balance);
 
-            RawTransactionManager txManager = new RawTransactionManager(
-                web3j, credentials, blockchainProperties.network().chainId());
             EthSendTransaction sent = from.equalsIgnoreCase(internalAccountAddress())
-                ? mainAccountLock.withNonce(() -> broadcast(txManager, gasPrice, gasLimit, to, data, value))
-                : broadcast(txManager, gasPrice, gasLimit, to, data, value);
+                ? mainAccountLock.withNonce(() -> broadcast(credentials, gasLimit, to, data, value, fees))
+                : broadcast(credentials, gasLimit, to, data, value, fees);
             if (sent.hasError()) {
                 log.warn("Node rejected the transaction from {}: {}", from, sent.getError().getMessage());
                 throw new BlockBetException(BlockBetError.BLOCKCHAIN_ERROR, "The network rejected the transaction");
@@ -438,10 +428,19 @@ public class BetContractService implements IBetContractService, ApplicationRunne
         }
     }
 
-    private static EthSendTransaction broadcast(RawTransactionManager txManager, BigInteger gasPrice,
-                                                BigInteger gasLimit, String to, String data, BigInteger value) {
+    /** Reads the pending nonce, signs and broadcasts; the fees and nonce are logged to explain a slow transaction. */
+    private EthSendTransaction broadcast(Credentials credentials, BigInteger gasLimit, String to, String data,
+                                        BigInteger value, GasFees.Fees fees) {
         try {
-            return txManager.sendTransaction(gasPrice, gasLimit, to, data, value);
+            BigInteger nonce = web3j.ethGetTransactionCount(
+                credentials.getAddress(), DefaultBlockParameterName.PENDING).send().getTransactionCount();
+            log.info("Signing contract call from {} to {}: nonce={} gasLimit={} baseFee={} gwei maxFee={} gwei tip={} gwei",
+                credentials.getAddress(), to.isEmpty() ? "(deploy)" : to, nonce, gasLimit,
+                GasFees.toGwei(fees.baseFee()), GasFees.toGwei(fees.maxFeePerGas()),
+                GasFees.toGwei(fees.maxPriorityFeePerGas()));
+            String signed = GasFees.sign(credentials, blockchainProperties.network().chainId(), nonce, gasLimit, to,
+                value, data, fees);
+            return web3j.ethSendRawTransaction(signed).send();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
