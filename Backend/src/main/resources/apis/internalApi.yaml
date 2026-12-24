@@ -1,7 +1,7 @@
 openapi: 3.0.1
 info:
   title: blockbet internal API
-  description: Endpoints of the internal team. Needs the INTERNAL role.
+  description: Endpoints of the internal team. Needs the bb-internal-key header (security.internal.key).
   version: 1.0.0
 servers:
   - url: 'http://localhost:8080'

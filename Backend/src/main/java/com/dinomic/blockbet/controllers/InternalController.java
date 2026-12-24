@@ -11,7 +11,7 @@ import org.springframework.stereotype.Controller;
 
 import java.math.BigInteger;
 
-/** Internal-team endpoints (/internal/**, role INTERNAL). */
+/** Internal-team endpoints (/internal/**, header bb-internal-key). */
 @Controller
 public class InternalController implements InternalApi {
 

@@ -1,7 +1,9 @@
 package com.dinomic.blockbet.security;
 
 import com.dinomic.blockbet.enums.AccountRole;
+import com.dinomic.blockbet.security.filters.InternalKeyFilter;
 import com.dinomic.blockbet.security.filters.JwtAuthenticationFilter;
+import com.dinomic.blockbet.security.internal.InternalProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -28,9 +30,13 @@ public class SecurityConfig {
     @Autowired
     AuthenticationEntryPoint authEntryPoint;
 
+    @Autowired
+    InternalProperties internalProperties;
+
     @Bean
     public SecurityFilterChain applicationSecurity (HttpSecurity http) {
         http.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+        http.addFilterAfter(new InternalKeyFilter(internalProperties), JwtAuthenticationFilter.class);
 
         http
             .csrf(AbstractHttpConfigurer::disable)
@@ -49,8 +55,8 @@ public class SecurityConfig {
                 .hasAnyRole(AccountRole.ROLE_BOOKIE.getRole())
                 .requestMatchers("/bettor/**")
                 .hasAnyRole(AccountRole.ROLE_BETTOR.getRole())
-                // Locked for everyone until the internal authentication process is built; replace denyAll() then.
-                .requestMatchers("/internal/**").permitAll()
+                // Only the bb-internal-key header opens these, not a user's access token (see InternalKeyFilter).
+                .requestMatchers(InternalKeyFilter.PATH).hasAuthority(InternalKeyFilter.AUTHORITY)
                 // /blockbet/** (general): any authenticated user.
                 .anyRequest().authenticated())
             .exceptionHandling((httpSecurityExceptionHandlingConfigurer ->

@@ -37,12 +37,16 @@ blockbet:
     interval-ms: 5000    # how often pending transfers are checked on chain
   bet-caution:
     interval-ms: 60000   # how often overdue bets are checked for CAUTION
+  bet-action-tracker:
+    interval-ms: 5000    # how often bet transactions not mined during their request are checked on chain
 security:
   jwt:
     expirationTime: 15 #mins, access token
     refreshExpirationDays: 7 #days, refresh token
     issuer: "blockbet"
     secretKey: "superSecretKeyNoOneCanGuess"
+  internal:
+    key: ${BB_INTERNAL_KEY:}   # header bb-internal-key of /internal/**; not set = those endpoints refuse everyone
 blockchain:
   network:
     url: ${BLOCKCHAIN_RPC_URL}  # Ethereum's Sepolia test net
